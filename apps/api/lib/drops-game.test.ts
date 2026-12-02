@@ -331,7 +331,7 @@ test('bot: JUGAR explica rápido el juego, el premio y manda el link; JUGAR iden
   const t = pitchText({ prize, link: 'https://drops.brutal.lat/a/x', ready: false });
   assert.match(t, /preguntas random, caos y dilemas/);
   assert.match(t, /100 tickets = 1 chance en el sorteo de 3 DAY PASS para LOLLAPALOOZA \(sorteo el 10-12-26\)/);
-  assert.match(t, /cuatro datos/);
+  assert.match(t, /tres datos/);
   assert.match(t, /https:\/\/drops\.brutal\.lat\/a\/x/);
   assert.match(pitchText({ prize, link: 'L', ready: true }), /Tu Drop te está esperando/);
   assert.equal(whatsappChannel('JUGAR'), 'ads:whatsapp-jugar');

@@ -642,7 +642,7 @@ export function pitchText(p: { prize: PrizeInfo | null; link: string; ready: boo
   const how = what
     ? `Cada respuesta suma Golden Tickets 🎟 y ${per} tickets = 1 chance en el sorteo de ${what}${p.prize?.drawDate ? ` (sorteo el ${p.prize.drawDate})` : ''}.`
     : 'Cada respuesta suma Golden Tickets 🎟 para el ranking.';
-  const go = p.ready ? 'Tu Drop te está esperando:' : 'Arrancá acá (primero cuatro datos, un minuto):';
+  const go = p.ready ? 'Tu Drop te está esperando:' : 'Arrancá acá (primero tres datos, diez segundos):';
   return `${head}\n${how}\n\n${go}\n${p.link}\n\nEl link es tuyo, no lo pases. Para no recibir más mensajes, escribí BAJA.`;
 }
 
