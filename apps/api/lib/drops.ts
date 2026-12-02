@@ -3,7 +3,7 @@ import { env } from './env';
 import { from, must } from './db';
 import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
-import {
+import { isCrawler,
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
   resolveReward, sceneTickets, sessionMultiplier, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
@@ -558,6 +558,8 @@ export async function claimDrop(a: Access, body: { dropId?: string; drop_id?: st
 // ---------- Entrada web desde anuncios ----------
 /** Alguien llega desde un anuncio (o el link de un amigo): nodo invitado sin teléfono y link al onboarding. */
 export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown }, userAgent?: string | null) {
+  // La vista previa de un link (Facebook, WhatsApp…) no es una persona: no crea nodo ni entra al embudo.
+  if (isCrawler(userAgent)) return { ok: true, crawler: true };
   const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
   if (!d) throw new HttpError(410, 'no_drop', 'Ahora no hay ningún Drop en juego. Volvé en unos días.');
   const ref = cleanReferral(b.ref);
@@ -796,7 +798,7 @@ async function introFor(a: Access) {
 }
 
 // ---------- Embudo ----------
-const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'link', 'js_error']);
+const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error']);
 /** Un paso del embudo que solo ve el teléfono (la placa, cada pregunta del onboarding). Una vez por persona y paso. */
 export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknown; drop?: unknown }) {
   const step = String(b.step ?? '');

@@ -32,7 +32,8 @@ function Chip({ label, on, onClick }: { label: string; on: boolean; onClick: () 
   );
 }
 
-export function SingleOnboarding({ onSubmit, submitting, error }: { onSubmit: (a: SingleAnswers) => void; submitting: boolean; error: string | null }) {
+/** onEvent: para el embudo (tocó la edad, intentó jugar, qué le faltó). */
+export function SingleOnboarding({ onSubmit, submitting, error, onEvent }: { onSubmit: (a: SingleAnswers) => void; submitting: boolean; error: string | null; onEvent?: (detail: string) => void }) {
   const [age, setAge] = useState(22);
   const [touched, setTouched] = useState(false);
   const [gender, setGender] = useState<string | null>(null);
@@ -46,13 +47,15 @@ export function SingleOnboarding({ onSubmit, submitting, error }: { onSubmit: (a
     const r = rail.current?.getBoundingClientRect();
     if (!r || !r.width) return;
     const v = Math.round(MIN + Math.max(0, Math.min(1, (x - r.left) / r.width)) * (MAX - MIN));
-    setAge(v); setTouched(true); setMiss(null);
+    setAge(v); if (!touched) onEvent?.("age"); setTouched(true); setMiss(null);
   };
 
   const submit = () => {
-    if (!touched) return setMiss("Mové el deslizador hasta tu edad.");
-    if (!gender) return setMiss("Elegí cómo te identificás.");
-    if (!zone) return setMiss("Elegí dónde vivís.");
+    onEvent?.("tap_jugar");
+    if (!touched) { onEvent?.("miss_age"); return setMiss("Mové el deslizador hasta tu edad."); }
+    if (!gender) { onEvent?.("miss_gender"); return setMiss("Elegí cómo te identificás."); }
+    if (!zone) { onEvent?.("miss_zone"); return setMiss("Elegí dónde vivís."); }
+    onEvent?.("submit");
     onSubmit({ age, gender, location: zone });
   };
 

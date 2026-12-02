@@ -651,3 +651,13 @@ export function whatsappChannel(text: string | null | undefined) {
   const t = String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ');
   return t === 'JUGAR' ? 'ads:whatsapp-jugar' : 'whatsapp';
 }
+
+/**
+ * Robots que abren el link para armar la vista previa (Facebook, Instagram, WhatsApp, X…) o para indexarlo.
+ * No son gente: no se crea nodo ni cuentan en el embudo.
+ */
+export function isCrawler(userAgent: string | null | undefined) {
+  const ua = String(userAgent ?? '');
+  if (!ua.trim()) return true;
+  return /facebookexternalhit|facebot|meta-externalagent|meta-externalfetcher|whatsapp\/|telegrambot|twitterbot|slackbot|discordbot|linkedinbot|pinterest|skypeuripreview|embedly|googlebot|google-inspectiontool|bingbot|applebot|yandex|duckduckbot|headlesschrome|lighthouse|crawler|spider|\bbot\b/i.test(ua);
+}
