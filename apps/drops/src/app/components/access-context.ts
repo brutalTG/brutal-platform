@@ -47,6 +47,13 @@ export function getStandaloneAccessToken(): string {
   }
 }
 
+/** Guarda un acceso recién canjeado sin pasar por la URL (para entrar al Drop sin recargar la página). */
+export function setStandaloneAccessToken(token: string): void {
+  try {
+    sessionStorage.setItem(ACCESS_STORAGE_KEY, token);
+  } catch {}
+}
+
 export function clearStandaloneAccessToken(): void {
   try {
     sessionStorage.removeItem(ACCESS_STORAGE_KEY);

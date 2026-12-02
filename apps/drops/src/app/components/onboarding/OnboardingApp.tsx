@@ -1,3 +1,5 @@
+import { useNavigate } from "react-router";
+import { preloadDrop, redeemDropLink } from "../enter-drop";
 import { API_BASE } from "../api-base";
 // ============================================================
 // ONBOARDING APP — Main application form flow at /entrar
@@ -85,6 +87,7 @@ type Intro = { slug: string; splash: SplashConfig; prize: PrizeConfig | null };
 
 /** initialIntro: la placa ya conocida (viene de /jugar), para mostrarla mientras se carga el perfil. */
 export default function OnboardingApp({ initialIntro = null }: { initialIntro?: Intro | null } = {}) {
+  const navigate = useNavigate();
   const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [accessState, setAccessState] = useState<"loading" | "ready" | "missing" | "invalid">("loading");
@@ -138,6 +141,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
         const merged = mergeOnboarding(data.onboarding);
         setAllSteps(merged);
         setSingle(Boolean(data.single));
+        if (data.single) preloadDrop(data.experience ?? null);
         if (data.intro?.slug) dropSlug.current = data.intro.slug;
         if (data.nextAction === "onboarding" && data.intro?.splash && data.intro.splash.mode !== "none") {
           if (!entered.current) setIntro(data.intro);
@@ -294,8 +298,12 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
   if (accessState === "invalid") return <AccessNotice purpose="onboarding" invalid />;
 
   if (single && !submitResult) {
-    return <SingleOnboardingScreen onDone={(r) => {
-      if (r.nextAction === "drop" && r.dropUrl) { window.location.replace(r.dropUrl); return; }
+    return <SingleOnboardingScreen onDone={async (r) => {
+      if (r.nextAction === "drop" && r.dropUrl) {
+        const to = await redeemDropLink(r.dropUrl);
+        if (to) navigate(to, { replace: true }); else window.location.replace(r.dropUrl);
+        return;
+      }
       setStepIndex(Math.max(0, activeSteps.length - 1));
       setSubmitResult(r);
     }} track={track} />;

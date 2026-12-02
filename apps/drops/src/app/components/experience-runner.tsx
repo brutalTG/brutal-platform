@@ -33,6 +33,9 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
   const failed = useRef(false);
   const completion = useRef<Promise<unknown> | null>(null);
   const scenes = drop.questions;
+  // La página de la experiencia carga en paralelo con la apertura de la partida; el init sale cuando están las dos.
+  const frameReady = useRef(false);
+  const initSent = useRef(false);
 
   // Abre (o retoma) la partida antes de cargar la página: la página guarda su estado por partida.
   useEffect(() => {
@@ -60,7 +63,8 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
       if (e.origin !== window.location.origin || e.source !== frame.current?.contentWindow) return;
       const m = e.data as { type?: string } & Record<string, any>;
       if (m?.type === "brutal:ready") {
-        post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length });
+        frameReady.current = true;
+        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length }); }
         return;
       }
       if (m?.type === "brutal:scene") {
@@ -77,7 +81,15 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
     };
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [post, finish, scenes, drop.id, isTest]);
+  }, [post, finish, scenes, drop.id, isTest, session]);
+
+  // Si la página ya avisó que está lista antes de que se abriera la partida, el init sale ahora.
+  useEffect(() => {
+    if (session && frameReady.current && !initSent.current) {
+      initSent.current = true;
+      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length });
+    }
+  }, [session, post, isTest, scenes.length]);
 
   if (startError) {
     return (
@@ -127,23 +139,23 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
     );
   }
 
-  if (!session || !drop.experience?.src) {
-    return (
-      <div className="fixed inset-0 bg-[#F3EFE7] flex items-center justify-center">
-        <span className="font-['Fira_Code'] text-[12px] text-[#6B665E]">Cargando…</span>
-      </div>
-    );
-  }
+  if (!drop.experience?.src) return null;
 
-  const src = `${drop.experience.src}${drop.experience.src.includes("?") ? "&" : "?"}s=${encodeURIComponent(session)}`;
   return (
-    <iframe
-      ref={frame}
-      src={src}
-      title={drop.name}
-      className="fixed inset-0 w-full border-0"
-      style={{ height: "100dvh", background: "#F3EFE7" }}
-      allow="clipboard-write; vibrate"
-    />
+    <>
+      <iframe
+        ref={frame}
+        src={drop.experience.src}
+        title={drop.name}
+        className="fixed inset-0 w-full border-0"
+        style={{ height: "100dvh", background: "#F3EFE7" }}
+        allow="clipboard-write; vibrate"
+      />
+      {!session && (
+        <div className="fixed inset-0 bg-[#F3EFE7] flex items-center justify-center">
+          <span className="font-['Fira_Code'] text-[12px] text-[#6B665E]">Cargando…</span>
+        </div>
+      )}
+    </>
   );
 }

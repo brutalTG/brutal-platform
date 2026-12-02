@@ -808,14 +808,18 @@ export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknow
 }
 
 /** El Drop en juego pide el onboarding de una sola pantalla (config.onboarding.mode = 'single'). */
-async function singleOnboarding(a: Access) {
+/** Lo que el onboarding necesita saber del Drop en juego: si pide la pantalla única y qué experiencia precargar. */
+async function liveDropHints(a: Access) {
   const d = await dropFor({ ...a, purpose: 'drop', destination: 'drop' }).catch(() => null);
-  return (d?.config as any)?.onboarding?.mode === 'single';
+  const cfg = (d?.config as any) ?? {};
+  const src = typeof cfg.experience?.src === 'string' && cfg.experience.src.startsWith('/') ? cfg.experience.src : null;
+  return { single: cfg.onboarding?.mode === 'single', experience: src };
 }
 
 export async function applyInit(a: Access) {
-  const node = await nodeOf(a.nodeId);
-  const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding: await onboardingTexts(), single: await singleOnboarding(a) };
+  // En paralelo: el perfil, los textos del onboarding y el Drop en juego (antes iban de a uno).
+  const [node, onboarding, hints] = await Promise.all([nodeOf(a.nodeId), onboardingTexts(), liveDropHints(a)]);
+  const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding, single: hints.single, experience: hints.experience };
   if (onboarded(node) && playable(node, a.test)) return { ...base, ...(await nextAfterOnboarding(node)) };
   return { ...base, nextAction: 'onboarding', dropUrl: null, dropId: null, dropName: null, intro: await introFor(a).catch(() => null) };
 }
