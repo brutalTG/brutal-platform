@@ -282,6 +282,10 @@ mark{color:#151413;background:linear-gradient(transparent .1em,var(--yel) .1em,v
 
 /* cierre */
 .story{position:relative;align-self:center;height:min(560px,100%);aspect-ratio:9/16;max-width:100%;background:#151413;color:#fff;border-radius:20px;overflow:hidden;display:flex;flex-direction:column;border:2px solid var(--line)}
+.story .sprog{height:3px;margin:10px 12px 0;background:#3b3733;border-radius:2px;overflow:hidden}
+.story .sprog i{display:block;height:100%;width:100%;background:#fff;transform-origin:left;animation:sprog 8s linear forwards}
+@keyframes sprog{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.story{cursor:pointer}
 .story .sb{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 10px;font:700 20px/1 Roboto,Archivo,sans-serif;letter-spacing:-.025em}
 .story .sb span{font:13px/1 Anton,sans-serif;letter-spacing:.06em;background:var(--red);padding:5px 7px 4px;border-radius:4px}
 .story .st1{padding:8px 16px 16px;font:40px/1.12 Anton,sans-serif;text-transform:uppercase;text-wrap:balance}
@@ -1089,10 +1093,14 @@ const SCREENS = {
       '<div class="l"><b>20:01 · Lo que creíste</b><br>' + esc(l3) + '</div></div>' +
       '<div class="sf"><span>Brutal™ · Drop 03</span><span>' + st.tix + TK + '</span></div></div>');
     st.share = title + '\n13:30 · ' + l1 + '\n20:00 · ' + l2 + (l2x ? ' Y tardaste ' + dec(st.x) + ' veces más que en todo lo demás.' : '') + '\n20:01 · ' + l3 + '\nBrutal™ · Drop 03';
-    const cl = addF('<button class="cta">Reclamá tus tickets ' + TK + '</button>');
-    cl.onclick = () => { if (st.finished) return; st.finished = true; save(); toHost({ type: 'brutal:finish', tickets: st.tix }); };
-    const sh = addF('<button class="cta gh" style="font-size:15px">Copiá tu resultado para compartirlo</button>');
-    sh.onclick = async () => { try { await navigator.clipboard.writeText(st.share); toast('Copiado. Pegalo en tu historia o en el grupo.'); } catch (_) { toast('Tu navegador no dejó copiar. Sacale captura.'); } };
+    // Una sola salida: la historia se ve como una historia (barra que avanza, 8 s) y pasa sola a la
+    // pantalla final del reproductor, donde están los tickets grandes y el único botón: Reclamá tus tickets.
+    const story = $('.story', ph);
+    story.insertAdjacentHTML('afterbegin', '<div class="sprog"><i></i></div>');
+    const done = () => { if (st.finished) return; st.finished = true; save(); toHost({ type: 'brutal:finish', tickets: st.tix }); };
+    story.onclick = done;
+    const t = setTimeout(done, 8000);
+    void t;
   }
 };
 

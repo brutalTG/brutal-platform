@@ -3,7 +3,7 @@
 // ============================================================
 // La experiencia corre entera en una página propia (apps/drops/public/x/...) dentro de un iframe del
 // mismo origen. Cada escena es una carta en la base (formato 'scene'): la página avisa cada respuesta
-// con postMessage y acá se manda al servidor en orden. Al terminar, la pantalla final de siempre:
+// con postMessage y acá se manda al servidor en orden. Al terminar (la historia del cierre pasa sola en 8 s), la pantalla final de siempre:
 // el premio, los tickets grandes y el botón para reclamarlos por WhatsApp.
 //
 // Mensajes de la página:
