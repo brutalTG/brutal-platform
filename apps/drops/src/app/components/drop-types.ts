@@ -495,6 +495,8 @@ export interface Drop {
 
   /** Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas. */
   experience?: { src: string };
+  /** Onboarding intercalado: datos del perfil que el Drop pregunta entre escenas (age, zone, gender). */
+  profileNeed?: string[];
 
   /** Si el Drop tiene cartas de la máquina (voz con `detector: true`), sus reglas. */
   detector?: DetectorConfig;

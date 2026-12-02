@@ -417,3 +417,26 @@ test('vista previa de links: robots fuera, gente adentro', () => {
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36',
   ]) assert.equal(isCrawler(ua), false, ua);
 });
+
+import { ageGate, inlineOnboarding, profileNeed, profileUpdate } from './drops-game.ts';
+test('onboarding intercalado: qué falta, edad mínima y datos válidos', () => {
+  const cfg = { minAge: 18, onboarding: { mode: 'inline' } };
+  assert.equal(inlineOnboarding(cfg), true);
+  assert.equal(inlineOnboarding({ onboarding: { mode: 'single' } }), false);
+  assert.deepEqual(profileNeed({}), ['age', 'gender', 'zone']);
+  assert.deepEqual(profileNeed({ birth_date: '2000-01-01', gender: 'Mujer', province: 'CABA' }), []);
+  // Sin edad cargada entra (se pregunta adentro); con edad, manda la edad mínima.
+  assert.equal(ageGate(cfg, null), true);
+  assert.equal(ageGate(cfg, 17), false);
+  assert.equal(ageGate(cfg, 18), true);
+  assert.equal(ageGate({ minAge: 18 }, null), false);
+  const now = new Date('2026-12-02T12:00:00Z');
+  assert.deepEqual(profileUpdate('age', 22, 18, now), { birth_date: '2004-12-02' });
+  assert.equal(profileUpdate('age', 17, 18, now), null);
+  assert.equal(profileUpdate('age', 36, 18, now), null);
+  assert.deepEqual(profileUpdate('gender', 'No binario'), { gender: 'No binario' });
+  assert.equal(profileUpdate('gender', 'otro'), null);
+  assert.deepEqual(profileUpdate('zone', 'GBA Sur'), { province: 'GBA Sur', city: null });
+  assert.equal(profileUpdate('zone', 'Marte'), null);
+  assert.equal(profileUpdate('nickname', 'x'), null);
+});
