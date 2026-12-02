@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 
 const GENDERS = ["Hombre", "Mujer", "No binario", "Prefiero no decir"];
 const ZONES = ["CABA", "GBA Norte", "GBA Sur", "GBA Oeste", "Interior"];
-const MIN = 15, MAX = 35;
+const MIN = 18, MAX = 35; // El Drop es para mayores de 18.
 
 const INK = "#151413", PAPER = "#F3EFE7", RED = "#E3261C", YEL = "#FFD400", MUT = "#6B665E", LINE = "#D9D2C4";
 
