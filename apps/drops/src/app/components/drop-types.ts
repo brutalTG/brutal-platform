@@ -493,6 +493,9 @@ export interface Drop {
   /** Optional splash screen customization */
   splash?: SplashConfig;
 
+  /** Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas. */
+  experience?: { src: string };
+
   /** Si el Drop tiene cartas de la máquina (voz con `detector: true`), sus reglas. */
   detector?: DetectorConfig;
 

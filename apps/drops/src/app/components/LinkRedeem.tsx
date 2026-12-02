@@ -1,3 +1,4 @@
+import { BrandLoader } from "./brand-loader";
 import { useEffect, useState } from "react";
 import { API_BASE } from "./api-base";
 import { AccessNotice } from "./AccessNotice";
@@ -23,9 +24,5 @@ export default function LinkRedeem() {
     })();
   }, []);
   if (failed) return <AccessNotice purpose="drop" invalid />;
-  return (
-    <div style={{ position: "fixed", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "#0a0a0a" }}>
-      <span style={{ fontFamily: "Silkscreen, monospace", fontSize: 11, color: "#444", letterSpacing: 2 }}>Entrando...</span>
-    </div>
-  );
+  return <BrandLoader label="Armando tu Drop" />;
 }

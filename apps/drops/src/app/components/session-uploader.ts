@@ -22,6 +22,9 @@ import { takeAway } from "./latency-tracker";
 // ============================================================
 
 let _sessionId: string | null = null;
+/** Cuántas cartas ya tenía contestadas la partida al retomarla (0 si es nueva). */
+let _resumedIndex = 0;
+export const resumedIndex = () => _resumedIndex;
 
 /** La partida en curso (la necesitan las cartas que hablan con el servidor mientras se juegan, como mayor o menor). */
 export const currentSessionId = () => _sessionId;
@@ -157,6 +160,7 @@ export async function serverStartSession(dropId: string): Promise<string | null>
     if (!res) return null;
     const data = await res.json();
     _sessionId = data.session_id || null;
+    _resumedIndex = Number(data.current_index) || 0;
     console.log(`[BRUTAL] Session started: ${_sessionId} (resumed: ${data.resumed})`);
 
     // Now flush any responses that queued while session was starting
@@ -267,6 +271,37 @@ async function _sendResponse(
   } catch (err) {
     console.error(`[BRUTAL] Response ${index} upload error:`, err);
   }
+}
+
+/**
+ * Escena de una experiencia (Drop 03): una respuesta por escena, en orden, con reintentos.
+ * Si se pierde una, la partida no se puede cerrar: por eso reintenta más que una carta común.
+ */
+export type SceneUpload = { answer?: string; data?: Record<string, unknown>; items?: unknown[]; cost?: number };
+export async function uploadScene(index: number, questionId: string, dropId: string, scene: SceneUpload, latencyMs: number | null): Promise<boolean> {
+  const send = async (): Promise<boolean> => {
+    for (let i = 0; i < 6; i++) {
+      if (!_sessionId) await waitForSession(8000);
+      if (_sessionId) {
+        try {
+          const res = await fetch(`${API_BASE}/responses`, {
+            method: "POST", headers: authHeaders(), keepalive: true,
+            body: JSON.stringify({ session_id: _sessionId, drop_id: dropId, question_id: questionId, position_in_drop: index, question_type: "scene", source: "drop_scene", latency_ms: latencyMs, scene }),
+          });
+          if (res.ok) return true;
+          // 4xx: no se arregla reintentando (salvo que la partida todavía no existiera).
+          if (res.status >= 400 && res.status < 500 && res.status !== 409) { console.error(`[BRUTAL] Escena ${index}: ${res.status} ${await res.text().catch(() => "")}`); return false; }
+        } catch (err) {
+          console.warn(`[BRUTAL] Escena ${index}: error de red, intento ${i + 1}`, err);
+        }
+      }
+      await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
+    return false;
+  };
+  const p = _responseChain.then(send);
+  _responseChain = p.then(() => undefined);
+  return p;
 }
 
 // ============================================================

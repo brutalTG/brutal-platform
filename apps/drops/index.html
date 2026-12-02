@@ -51,10 +51,24 @@
         fbq('track', 'PageView');
       }
     </script>
+    <style>
+      /* Pantalla de carga de BRUTAL: la misma antes de que cargue la app (acá) y adentro (brand-loader.tsx). */
+      .bl{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:#E8FF00;color:#0A0A0A;font-family:Roboto,"Helvetica Neue",Arial,sans-serif}
+      .bl-in{display:flex;flex-direction:column;align-items:center;gap:26px;padding:24px}
+      .bl-logo{font-weight:900;font-size:56px;letter-spacing:-.045em;line-height:1}
+      .bl-logo sup{font-size:.36em;vertical-align:super;letter-spacing:0}
+      .bl-tix{display:flex;gap:12px}
+      .bl-tix svg{width:42px;height:34px;opacity:.18;transform:translateY(0);animation:bl-t 1.2s ease-in-out infinite}
+      .bl-tix svg:nth-child(2){animation-delay:.2s}
+      .bl-tix svg:nth-child(3){animation-delay:.4s}
+      @keyframes bl-t{0%,100%{opacity:.18;transform:translateY(0)}35%{opacity:1;transform:translateY(-8px)}60%{opacity:1;transform:translateY(0)}}
+      .bl-msg{font-weight:800;font-size:15px;letter-spacing:.08em;text-transform:uppercase}
+      @media (prefers-reduced-motion:reduce){.bl-tix svg{animation:none;opacity:1}}
+    </style>
   </head>
   <body>
     <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1850516819478176&ev=PageView&noscript=1"></noscript>
-    <div id="root"></div>
+    <div id="root"><div class="bl" role="status"><div class="bl-in"><div class="bl-logo">Brutal<sup>™</sup></div><div class="bl-tix"><svg viewBox="0 0 24 16" aria-hidden="true"><path fill="currentColor" d="M1 1h22v4.5a2.5 2.5 0 0 0 0 5V15H1v-4.5a2.5 2.5 0 0 0 0-5z"/></svg><svg viewBox="0 0 24 16" aria-hidden="true"><path fill="currentColor" d="M1 1h22v4.5a2.5 2.5 0 0 0 0 5V15H1v-4.5a2.5 2.5 0 0 0 0-5z"/></svg><svg viewBox="0 0 24 16" aria-hidden="true"><path fill="currentColor" d="M1 1h22v4.5a2.5 2.5 0 0 0 0 5V15H1v-4.5a2.5 2.5 0 0 0 0-5z"/></svg></div><div class="bl-msg">Abriendo el Drop</div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

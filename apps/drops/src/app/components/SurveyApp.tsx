@@ -2,6 +2,7 @@
 // SURVEY APP — Main survey flow component
 // ============================================================
 
+import { BrandLoader } from "./brand-loader";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { introSeen } from "./intro-seen";
 import type { RewardEvent } from "./reward-animation";
@@ -21,6 +22,7 @@ import { SharedResultPage, parseSharedResult, buildShareUrl } from "./shared-res
 import { ShareCard } from "./share-card";
 import { MicroReaction } from "./micro-reaction";
 import { ProfileScreen } from "./profile-screen";
+import { ExperienceRunner } from "./experience-runner";
 import { LeaderboardScreen } from "./leaderboard-screen";
 
 // --- Extracted modules ---
@@ -139,18 +141,13 @@ function NodeGateScreen({ status, nickname }: { status: NodeStatus; nickname: st
   if (status === "access_required") return <AccessNotice purpose="drop" />;
   if (status === "invalid_access") return <AccessNotice purpose="drop" invalid />;
 
+  if (status === "loading") return <BrandLoader label="Armando tu Drop" />;
+
   return (
     <div className="fixed inset-0 bg-black flex flex-col items-center justify-center p-8 text-center">
       <div className="w-16 h-16 rounded-2xl bg-[#111] border border-[#222] flex items-center justify-center mb-6">
         <span className="text-2xl font-bold text-white font-['Silkscreen']">B</span>
       </div>
-
-      {status === "loading" && (
-        <>
-          <div className="w-6 h-6 border-2 border-[#333] border-t-white rounded-full animate-spin mb-4" />
-          <p className="text-sm text-[#666] font-['Fira_Code']">Verificando acceso...</p>
-        </>
-      )}
 
       {status === "pending" && (
         <>
@@ -329,6 +326,9 @@ export default function SurveyApp() {
   }
   
   if (nodeStatus === "not_found") return <NodeGateScreen status="not_found" nickname={nickname} />;
+
+  // Drop que es una sola experiencia (Drop 03): corre en su propia página, escena por escena.
+  if (drop.experience?.src) return <ExperienceRunner drop={drop} isTest={isTest || isPreview} />;
 
   // Si pasó todos los controles, arranca el juego
   return <SurveyCore drop={drop} source={source} isMinor={isMinor} isTest={isTest || isPreview} />;

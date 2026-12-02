@@ -155,6 +155,8 @@ export interface OnboardingApplication {
   location: string;
   /** Up to three daily-use platforms. */
   platforms: string[];
+  /** Onboarding de una pantalla: sin apodo. */
+  single?: boolean;
   /** Referral code used */
   referredBy?: string;
   /** This user's own referral code */
