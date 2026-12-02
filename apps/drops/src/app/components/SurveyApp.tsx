@@ -21,6 +21,7 @@ import { SharedResultPage, parseSharedResult, buildShareUrl } from "./shared-res
 import { ShareCard } from "./share-card";
 import { MicroReaction } from "./micro-reaction";
 import { ProfileScreen } from "./profile-screen";
+import { ExperienceRunner } from "./experience-runner";
 import { LeaderboardScreen } from "./leaderboard-screen";
 
 // --- Extracted modules ---
@@ -329,6 +330,9 @@ export default function SurveyApp() {
   }
   
   if (nodeStatus === "not_found") return <NodeGateScreen status="not_found" nickname={nickname} />;
+
+  // Drop que es una sola experiencia (Drop 03): corre en su propia página, escena por escena.
+  if (drop.experience?.src) return <ExperienceRunner drop={drop} isTest={isTest || isPreview} />;
 
   // Si pasó todos los controles, arranca el juego
   return <SurveyCore drop={drop} source={source} isMinor={isMinor} isTest={isTest || isPreview} />;

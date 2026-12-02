@@ -25,6 +25,7 @@ import {
   SingleChoiceStepView, NestedChoiceStepView, MultiSelectStepView,
   ClosingStepView, AgeRejectScreen,
 } from "./OnboardingSteps";
+import { SingleOnboarding, type SingleAnswers } from "./SingleOnboarding";
 
 // ── Progress bar ────────────────────────────────────────────
 
@@ -110,6 +111,8 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
 
   // --- LÓGICA DE REANUDACIÓN INTELIGENTE ---
   const [isInitializing, setIsInitializing] = useState(true);
+  // El Drop en juego pide el onboarding de una sola pantalla (edad, género y zona, sin apodo).
+  const [single, setSingle] = useState(false);
   const [allSteps, setAllSteps] = useState(ONBOARDING_STEPS);
   useEffect(() => {
     async function checkExistingProgress() {
@@ -134,6 +137,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
         if (!res.ok) throw new Error(data.error || "invalid_access");
         const merged = mergeOnboarding(data.onboarding);
         setAllSteps(merged);
+        setSingle(Boolean(data.single));
         if (data.intro?.slug) dropSlug.current = data.intro.slug;
         if (data.nextAction === "onboarding" && data.intro?.splash && data.intro.splash.mode !== "none") {
           if (!entered.current) setIntro(data.intro);
@@ -289,6 +293,14 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
   if (accessState === "missing") return <AccessNotice purpose="onboarding" />;
   if (accessState === "invalid") return <AccessNotice purpose="onboarding" invalid />;
 
+  if (single && !submitResult) {
+    return <SingleOnboardingScreen onDone={(r) => {
+      if (r.nextAction === "drop" && r.dropUrl) { window.location.replace(r.dropUrl); return; }
+      setStepIndex(Math.max(0, activeSteps.length - 1));
+      setSubmitResult(r);
+    }} track={track} />;
+  }
+
   if (ageRejected) {
     return (
       <div
@@ -403,4 +415,27 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
       </div>
     </div>
   );
+}
+
+
+// ── Onboarding de una pantalla: guarda y pasa directo al Drop ──
+type SingleResult = { queuePosition: number; referralCode: string; nextAction: "drop" | "waitlist"; dropUrl: string | null; dropName: string | null };
+function SingleOnboardingScreen({ onDone, track }: { onDone: (r: SingleResult) => void; track: (step: string, detail?: string) => void }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const seen = useRef(false);
+  useEffect(() => { if (!seen.current) { seen.current = true; track("onb_step", "single"); } }, [track]);
+  const submit = async (a: SingleAnswers) => {
+    setSubmitting(true); setError(null);
+    hapticMedium();
+    const result = await submitApplication({
+      phone: "whatsapp_verified", nickname: "", age: a.age, gender: a.gender, location: a.location, platforms: [],
+      referralCode: "", referredBy: getReferrerCode() || undefined, positionBoost: 0, single: true,
+    });
+    if (!result.ok) { setSubmitting(false); setError("No pudimos guardar. Revisá tu conexión e intentá de nuevo."); return; }
+    metaEvent("CompleteRegistration", "onboarding");
+    if (result.referralCode) { try { localStorage.setItem("brutal_own_referral_code", result.referralCode); } catch {} }
+    onDone({ queuePosition: result.queuePosition || 0, referralCode: result.referralCode || "", nextAction: result.nextAction || "waitlist", dropUrl: result.dropUrl || null, dropName: result.dropName || null });
+  };
+  return <SingleOnboarding onSubmit={submit} submitting={submitting} error={error} />;
 }

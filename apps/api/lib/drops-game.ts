@@ -136,7 +136,79 @@ export type AnswerBody = {
   market?: { outcome_index?: unknown } | null;
   /** Detalle fino que manda el reproductor: latencia por ítem, toques, correcciones, apuesta, salidas de la app. */
   meta?: unknown;
+  /** Escena de una experiencia (Drop 03): lo que eligió, el detalle por ítem y los tickets que puso. */
+  scene?: SceneAnswer | null;
 };
+
+// ---------- Escenas: Drops que son una sola experiencia (Drop 03) ----------
+// Cada escena es una carta en la base (formato 'scene'). La experiencia corre entera en el teléfono
+// y manda una respuesta por escena. Los tickets los pone el servidor: la carta trae los que paga y,
+// si la escena cuesta tickets (vetar a un invitado, apostar), solo se aceptan los montos de content.costs.
+
+export type SceneAnswer = {
+  /** La respuesta en palabras (lo que se ve en el panel). */
+  answer?: unknown;
+  /** Lo que eligió, crudo: canal, versión, número, etc. */
+  data?: unknown;
+  /** Escenas con varios ítems (ráfagas, la cita, qué canales ves): uno por ítem. */
+  items?: unknown;
+  /** Tickets que puso en esta escena (0 si no cuesta). */
+  cost?: unknown;
+};
+
+const SCENE_TEXT_MAX = 300;
+const cleanText = (v: unknown, max = SCENE_TEXT_MAX) => {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return t || null;
+};
+
+/** Un objeto chico y sin rarezas (hasta 4 KB). */
+function smallObject(raw: unknown, max = 4096): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = JSON.stringify(raw);
+  if (!s || s.length > max || s === '{}') return null;
+  return JSON.parse(s) as Record<string, unknown>;
+}
+
+/** Los ítems de una escena: hasta 12, cada uno con el ítem, la respuesta, el tiempo y de qué lado deslizó. */
+export function sceneItems(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 12).map((x: any) => ({
+    item: cleanText(x?.item, 200) ?? '',
+    respuesta: cleanText(x?.respuesta, 120) ?? '—',
+    ms: Number.isFinite(Number(x?.ms)) && x?.ms !== null ? Math.max(0, Math.round(Number(x.ms))) : null,
+    ...(x?.lado ? { lado: cleanText(x.lado, 20) } : {}),
+    ...(x?.descartado ? { descartado: true } : {}),
+    ...(x?.sinRespuesta ? { sinRespuesta: true } : {}),
+  }));
+}
+
+/** Cuánto puso en la escena. Solo vale un monto de content.costs; cualquier otro es un error. */
+export function sceneCost(content: Record<string, any>, raw: unknown): number {
+  const allowed: number[] = Array.isArray(content?.costs) ? content.costs.map(Number).filter((n: number) => Number.isInteger(n) && n >= 0) : [0];
+  const cost = raw == null || raw === '' ? 0 : Number(raw);
+  if (!Number.isInteger(cost) || !allowed.includes(cost)) throw new Error('scene_cost_invalid');
+  return cost;
+}
+
+/** Tickets que deja la escena: lo que paga la carta menos lo que puso. Puede ser negativo. */
+export function sceneTickets(base: number, content: Record<string, any>, scene: SceneAnswer | null | undefined) {
+  return Math.round(Number(base) || 0) - sceneCost(content, scene?.cost);
+}
+
+function sceneObservation(content: Record<string, any>, b: AnswerBody) {
+  const sc = b.scene;
+  if (!sc) return { kind: 'behavior', value: { timeout: true, viewed: false }, text: null, number: null };
+  const items = sceneItems(sc.items);
+  const data = smallObject(sc.data);
+  const text = cleanText(sc.answer);
+  const cost = Number(sc.cost) || 0;
+  const value: Record<string, unknown> = { scene: Number(content?.scene) || null, ...(data ?? {}), ...(cost ? { cost } : {}) };
+  // Con ítems, el panel los muestra como una ráfaga (una respuesta por ítem).
+  if (items.length) { value.items = items; value.choices = items.map((i) => i.respuesta); }
+  const num = typeof data?.value === 'number' ? data.value : null;
+  return { kind: num !== null ? 'scale' : 'choice', value, text: items.length ? null : text, number: num };
+}
 
 /** El detalle fino, saneado: solo un objeto chico (hasta 4 KB), sin funciones ni anidamiento raro. Si no sirve, null. */
 export function cleanMeta(raw: unknown): Record<string, unknown> | null {
@@ -156,6 +228,7 @@ export function observationOf(format: string, content: Record<string, any>, b: A
 }
 
 function observationCore(format: string, content: Record<string, any>, b: AnswerBody) {
+  if (format === 'scene') return sceneObservation(content, b);
   const options: unknown[] = Array.isArray(content.options) ? content.options : [];
   if (format === 'voice') {
     const v = b.voice;

@@ -5,7 +5,7 @@ import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
 import {
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
-  resolveReward, sessionMultiplier, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
+  resolveReward, sceneTickets, sessionMultiplier, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
 import { countFillers, parseAnswer } from './game';
 import { db } from './db';
@@ -141,7 +141,8 @@ async function nodeOf(nodeId: string): Promise<Node> {
 }
 
 const playable = (n: Node, test: boolean) => test || ['active', 'pending'].includes(n.status);
-const onboarded = (n: Node) => Boolean(n.nickname && n.birth_date && n.province);
+// El apodo es opcional (el onboarding de una pantalla no lo pide): alcanza con edad y zona.
+const onboarded = (n: Node) => Boolean(n.birth_date && n.province);
 
 export async function accessContext(a: Access) {
   const n = await nodeOf(a.nodeId);
@@ -250,6 +251,8 @@ function playableDrop(d: DropRow, cards: DQ[], node: Node) {
     multiplierCheckpoints: cfg.multiplierCheckpoints ?? {},
     reveal: cfg.reveal ?? { title: '', description: '', archetypes: [] },
     ...(cfg.splash ? { splash: cfg.splash } : {}),
+    // Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas.
+    ...(cfg.experience?.src ? { experience: { src: String(cfg.experience.src) } } : {}),
     ...(detectorConfig(cfg.detector) ? { detector: detectorConfig(cfg.detector) } : {}),
     questions: cards.map((c) => {
       const q = c.questions;
@@ -365,14 +368,21 @@ export async function recordResponse(a: Access, body: AnswerBody & { session_id?
   const q = card.questions;
 
   const latency = typeof body.latency_ms === 'number' && Number.isFinite(body.latency_ms) && body.latency_ms >= 0 ? Math.round(body.latency_ms) : 0;
-  const below = !(q.format === 'voice' || q.format === 'mayor_menor') && latency < (q.min_latency_ms ?? 400);
+  // Una escena junta varios toques: la latencia mínima de lectura no aplica (el detalle va por ítem).
+  const below = !(q.format === 'voice' || q.format === 'mayor_menor' || q.format === 'scene') && latency < (q.min_latency_ms ?? 400);
   const isTrap = q.format === 'trap' || q.format === 'trap_silent';
   // Una respuesta hablada no se puede dar "sin leer": la latencia mínima no aplica.
   const trapCorrect = isTrap ? Number(body.choice_index) === Number(q.content?.correctIndex) : null;
   const r = resolveReward(rewardOf(card), node.is_minor);
-  const currency = r.cash > 0 ? 'cash_usd' : r.tickets > 0 ? 'tickets' : null;
-  const value = r.cash > 0 ? r.cash : r.tickets;
-  const granted = !below && trapCorrect !== false && currency !== null;
+  let currency: 'cash_usd' | 'tickets' | null = r.cash > 0 ? 'cash_usd' : r.tickets > 0 ? 'tickets' : null;
+  let value = r.cash > 0 ? r.cash : r.tickets;
+  let granted = !below && trapCorrect !== false && currency !== null;
+  if (q.format === 'scene') {
+    // Escena: solo tickets (nunca plata), lo que paga la carta menos lo que puso. Un monto que no está en la carta no se acepta.
+    try { value = sceneTickets(r.tickets, q.content ?? {}, body.scene); } catch { throw new HttpError(400, 'scene_cost_invalid', 'Monto de tickets inválido'); }
+    currency = 'tickets';
+    granted = true;
+  }
 
   if (q.format === 'mayor_menor') {
     // La mano la tiene el servidor: lo que mande el teléfono no cuenta.
@@ -797,9 +807,15 @@ export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknow
   return { ok: true };
 }
 
+/** El Drop en juego pide el onboarding de una sola pantalla (config.onboarding.mode = 'single'). */
+async function singleOnboarding(a: Access) {
+  const d = await dropFor({ ...a, purpose: 'drop', destination: 'drop' }).catch(() => null);
+  return (d?.config as any)?.onboarding?.mode === 'single';
+}
+
 export async function applyInit(a: Access) {
   const node = await nodeOf(a.nodeId);
-  const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding: await onboardingTexts() };
+  const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding: await onboardingTexts(), single: await singleOnboarding(a) };
   if (onboarded(node) && playable(node, a.test)) return { ...base, ...(await nextAfterOnboarding(node)) };
   return { ...base, nextAction: 'onboarding', dropUrl: null, dropId: null, dropName: null, intro: await introFor(a).catch(() => null) };
 }
@@ -811,12 +827,13 @@ export async function apply(a: Access, b: Record<string, any>) {
   const gender = String(b.gender ?? '').trim().slice(0, 40) || null;
   const loc = b.location_province ? { province: String(b.location_province).slice(0, 80), city: b.location_city ? String(b.location_city).slice(0, 80) : null } : parseLocation(b.location);
   const platforms = Array.isArray(b.platforms) ? [...new Set(b.platforms.map((p: unknown) => String(p).slice(0, 40)))].slice(0, 12) : [];
-  if (!nickname || !(age >= 15 && age <= 35) || !gender || !loc.province) {
+  // El onboarding de una pantalla (single) no pide apodo.
+  if ((!nickname && b.single !== true) || !(age >= 15 && age <= 35) || !gender || !loc.province) {
     throw new HttpError(400, 'incomplete_profile', 'Incomplete or invalid onboarding profile');
   }
   const now = new Date().toISOString();
   await must(from('core', 'nodes').update({
-    nickname, birth_date: birthDateFromAge(age), gender, province: loc.province, city: loc.city,
+    ...(nickname ? { nickname } : {}), birth_date: birthDateFromAge(age), gender, province: loc.province, city: loc.city,
     ...(['pending', 'waitlisted'].includes(node.status) ? { status: 'active' } : {}), last_active_at: now,
   }).eq('id', node.id), 'guardar perfil');
   // Las redes ya no se preguntan; si un onboarding viejo las manda, quedan como señal del nodo.

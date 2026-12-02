@@ -355,3 +355,47 @@ test('aviso al que invitó: total, chances y cuánto falta', () => {
   assert.match(referralText({ friend: null, tickets: 50, total: 610, perChance: 100 }), /Te faltan 90/);
   assert.match(referralText({ friend: null, tickets: 100 }), /RANKING/);
 });
+
+// ---------- Escenas (Drop 03) ----------
+import { sceneCost, sceneItems, sceneTickets } from './drops-game.ts';
+
+test('escena: paga lo de la carta y descuenta solo montos permitidos', () => {
+  const veto = { costs: [0, 10, 25, 50] };
+  assert.equal(sceneTickets(0, veto, { cost: 25 }), -25);
+  assert.equal(sceneTickets(0, veto, { cost: 0 }), 0);
+  assert.equal(sceneTickets(20, {}, {}), 20);
+  assert.equal(sceneTickets(50, {}, null), 50);
+  assert.throws(() => sceneTickets(0, veto, { cost: 30 }));
+  assert.throws(() => sceneTickets(0, veto, { cost: -10 }));
+  assert.throws(() => sceneTickets(20, {}, { cost: 10 }), 'sin costs en la carta no se puede poner nada');
+  assert.equal(sceneCost({ costs: [10, 25, 50] }, '10'), 10);
+});
+
+test('escena: un menor recibe solo tickets, nunca plata', () => {
+  const r = resolveReward({ cash: 0, tickets: 20, minor: null }, true);
+  assert.equal(r.cash, 0);
+  assert.equal(sceneTickets(r.tickets, {}, {}), 20);
+});
+
+test('escena: el total del Drop 03 cierra con lo que muestra el teléfono', () => {
+  const base = [50, 20, 20, 20, 20, 20, 20, 20, 0, 0, 20, 20, 20, 20, 20, 30];
+  const costs: Record<number, number> = { 8: 25, 9: 10 };
+  const answers = base.map((b, i) => ({
+    position: i, reward_currency: 'tickets', reward_value: sceneTickets(b, costs[i] != null ? { costs: [0, 10, 25, 50] } : {}, { cost: costs[i] ?? 0 }),
+    reward_granted: true, trap_correct: null, penalty: 0,
+  }));
+  assert.deepEqual(computeClaim(answers, 1), { usd: 0, tickets: 320 - 25 - 10 });
+});
+
+test('escena: observación con ítems se lee como ráfaga; con número, como escala', () => {
+  const o = observationOf('scene', { scene: 3 }, { scene: { answer: 'x', items: [{ item: 'Netflix de tu ex', respuesta: 'Gratis', ms: 900, lado: 'izquierda' }, { item: 'Fotos', respuesta: 'Paso factura', ms: 1200 }] } });
+  assert.deepEqual(o.value.choices, ['Gratis', 'Paso factura']);
+  assert.equal(o.text, null);
+  const s = observationOf('scene', { scene: 10 }, { scene: { answer: '40 %', data: { value: 40, apuesta: 25 }, cost: 25 } });
+  assert.equal(s.kind, 'scale');
+  assert.equal(s.number, 40);
+  assert.equal(s.value.cost, 25);
+  const c = observationOf('scene', { scene: 2 }, { scene: { answer: 'Gelatina', data: { canal: 'gelatina' } } });
+  assert.equal(c.text, 'Gelatina');
+  assert.equal(sceneItems('nada').length, 0);
+});

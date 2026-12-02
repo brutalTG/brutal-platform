@@ -1,0 +1,149 @@
+// ============================================================
+// EXPERIENCIA — un Drop que es una sola pieza (Drop 03 · Un día de diciembre)
+// ============================================================
+// La experiencia corre entera en una página propia (apps/drops/public/x/...) dentro de un iframe del
+// mismo origen. Cada escena es una carta en la base (formato 'scene'): la página avisa cada respuesta
+// con postMessage y acá se manda al servidor en orden. Al terminar, la pantalla final de siempre:
+// el premio, los tickets grandes y el botón para reclamarlos por WhatsApp.
+//
+// Mensajes de la página:
+//   brutal:ready                         → le contestamos brutal:init (desde qué escena sigue, si es prueba)
+//   brutal:scene  { n, answer, data, items, cost, latency_ms }   → respuesta de la escena n (1 a N)
+//   brutal:finish { tickets }            → terminó; cerramos la partida y mostramos la pantalla final
+// ============================================================
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Drop } from "./drop-types";
+import { FinalScreen } from "./final-screen";
+import { serverStartSession, uploadScene, completeSession, claimRewards, resumedIndex, currentSessionId, type WebClaim } from "./session-uploader";
+import { getStandaloneAccessToken } from "./access-context";
+
+type SceneMsg = { type: "brutal:scene"; n: number; answer?: string; data?: Record<string, unknown>; items?: unknown[]; cost?: number; latency_ms?: number | null };
+
+export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?: { src: string } }; isTest: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [session, setSession] = useState<string | null>(null);
+  const [startError, setStartError] = useState(false);
+  const [phase, setPhase] = useState<"play" | "final">("play");
+  const [tickets, setTickets] = useState(0);
+  const [serverTickets, setServerTickets] = useState<number | null>(null);
+  const [webClaim, setWebClaim] = useState<WebClaim | null>(null);
+  const [botUrl, setBotUrl] = useState<string | null>(null);
+  const sent = useRef(new Set<number>());
+  const failed = useRef(false);
+  const completion = useRef<Promise<unknown> | null>(null);
+  const scenes = drop.questions;
+
+  // Abre (o retoma) la partida antes de cargar la página: la página guarda su estado por partida.
+  useEffect(() => {
+    let alive = true;
+    serverStartSession(drop.id).then((id) => {
+      if (!alive) return;
+      if (id) setSession(id); else setStartError(true);
+    });
+    return () => { alive = false; };
+  }, [drop.id]);
+
+  const post = useCallback((msg: Record<string, unknown>) => {
+    frame.current?.contentWindow?.postMessage(msg, window.location.origin);
+  }, []);
+
+  const finish = useCallback((t: number) => {
+    setTickets(Math.max(0, Math.round(t) || 0));
+    if (!isTest) localStorage.setItem(`brutal_drop_completed_${drop.id}`, "true");
+    completion.current = completeSession({});
+    setPhase("final");
+  }, [drop.id, isTest]);
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== frame.current?.contentWindow) return;
+      const m = e.data as { type?: string } & Record<string, any>;
+      if (m?.type === "brutal:ready") {
+        post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length });
+        return;
+      }
+      if (m?.type === "brutal:scene") {
+        const s = m as SceneMsg;
+        const n = Number(s.n);
+        const q = scenes[n - 1] as any;
+        if (!Number.isInteger(n) || !q || sent.current.has(n)) return;
+        sent.current.add(n);
+        uploadScene(n - 1, q.questionId, drop.id, { answer: s.answer, data: s.data, items: s.items, cost: s.cost }, typeof s.latency_ms === "number" ? s.latency_ms : null)
+          .then((ok) => { if (!ok) failed.current = true; });
+        return;
+      }
+      if (m?.type === "brutal:finish") finish(Number(m.tickets) || 0);
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [post, finish, scenes, drop.id, isTest]);
+
+  if (startError) {
+    return (
+      <div className="fixed inset-0 bg-black text-white flex flex-col items-center justify-center p-8 text-center">
+        <p className="font-['Silkscreen'] text-[20px] mb-3">NO PUDIMOS ARRANCAR</p>
+        <p className="font-['Fira_Code'] text-[13px] text-white/60 mb-6">Revisá tu conexión y volvé a entrar.</p>
+        <button onClick={() => window.location.reload()} className="h-14 px-8 rounded-full bg-[#E8FF00] text-black font-extrabold">Reintentar</button>
+      </div>
+    );
+  }
+
+  if (phase === "final") {
+    return (
+      <FinalScreen
+        prize={drop.reveal?.prize}
+        tickets={serverTickets ?? tickets}
+        webClaim={webClaim}
+        botUrl={botUrl}
+        dropKey={isTest ? undefined : drop.id}
+        onClaim={async () => {
+          try {
+            await completion.current;
+            if (!getStandaloneAccessToken()) return true;
+            for (let i = 0; i < 5; i++) {
+              try {
+                const r = await claimRewards({ dropId: drop.id, coins: 0, tickets, finalTickets: tickets });
+                if (r.whatsapp) setWebClaim(r.whatsapp);
+                if (r.botUrl) setBotUrl(r.botUrl);
+                const t = Number(r.whatsapp?.tickets ?? r.credited?.tickets);
+                if (Number.isFinite(t) && t >= 0 && !r.alreadyClaimed) setServerTickets(t);
+                return r.ok;
+              } catch (e) {
+                if (i === 4) throw e;
+                // El servidor todavía está cerrando la partida: reintenta y vuelve a cerrarla por las dudas.
+                await new Promise((res) => setTimeout(res, 1200 * (i + 1)));
+                completion.current = completeSession({});
+                await completion.current;
+              }
+            }
+            return false;
+          } catch (err) {
+            console.error("[BRUTAL] Reclamo de la experiencia:", err);
+            return false;
+          }
+        }}
+      />
+    );
+  }
+
+  if (!session || !drop.experience?.src) {
+    return (
+      <div className="fixed inset-0 bg-[#F3EFE7] flex items-center justify-center">
+        <span className="font-['Fira_Code'] text-[12px] text-[#6B665E]">Cargando…</span>
+      </div>
+    );
+  }
+
+  const src = `${drop.experience.src}${drop.experience.src.includes("?") ? "&" : "?"}s=${encodeURIComponent(session)}`;
+  return (
+    <iframe
+      ref={frame}
+      src={src}
+      title={drop.name}
+      className="fixed inset-0 w-full border-0"
+      style={{ height: "100dvh", background: "#F3EFE7" }}
+      allow="clipboard-write; vibrate"
+    />
+  );
+}

@@ -167,7 +167,7 @@ export async function handleInbound(m: Inbound) {
   // Drops: si todavía no completó el perfil, primero el onboarding. "AYUDA" también recibe el link.
   if (cmd === 'drop' || cmd === 'profile' || cmd === 'help') {
     const n = await must(from('core', 'nodes').select('nickname, birth_date, province').eq('id', nodeId).single(), 'perfil') as any;
-    const ready = Boolean(n.nickname && n.birth_date && n.province);
+    const ready = Boolean(n.birth_date && n.province);
     const l = await createDropsLink(nodeId, ready ? { purpose: 'drop', destination: cmd === 'profile' ? 'profile' : 'drop' } : { purpose: 'onboarding', hours: 72 });
     // Qué es, qué se gana y el link: lo primero que lee quien escribe JUGAR desde un anuncio.
     const text = cmd === 'profile' && ready ? `Tu perfil, tus tickets y el ranking:\n\n${l.url}`
@@ -208,7 +208,7 @@ async function candidates(dropId: string): Promise<(Candidate & { ready: boolean
     const f = facts.get(n.id) ?? {};
     return {
       id: n.id, phone: n.phone_e164, status: n.status, age: f.age ?? null, is_minor: Boolean(f.is_minor), gender: f.gender ?? null, province: f.province ?? n.province ?? null,
-      opted_out: out.has(n.id), already_played: played.has(n.id), ready: Boolean(n.nickname && n.birth_date && n.province),
+      opted_out: out.has(n.id), already_played: played.has(n.id), ready: Boolean(n.birth_date && n.province),
     };
   });
 }
