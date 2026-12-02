@@ -7,6 +7,7 @@
 // En este teléfono se recuerda la partida empezada, así volver a tocar el anuncio no crea otro jugador.
 // ============================================================
 
+import { BrandLoader } from "./brand-loader";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { API_BASE } from "./api-base";
 import type { PrizeConfig, SplashConfig } from "./drop-types";
@@ -102,12 +103,5 @@ export default function WebEntry() {
 }
 
 function Loading() {
-  return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black px-6 text-white">
-      <div className="w-full max-w-[380px] text-center">
-        <p className="mb-6 font-['Silkscreen'] text-[28px] tracking-widest">BRUTAL</p>
-        <p className="font-['Fira_Code'] text-[12px] uppercase tracking-widest text-white/50 animate-pulse">Abriendo el Drop…</p>
-      </div>
-    </div>
-  );
+  return <BrandLoader />;
 }

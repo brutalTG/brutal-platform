@@ -1,3 +1,4 @@
+import { BrandLoader } from "./components/brand-loader";
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, RouterProvider, useRouteError } from "react-router";
 
@@ -12,29 +13,7 @@ const PrivacyPage = lazy(() => import("./components/PrivacyPage"));
 const BasesPage = lazy(() => import("./components/BasesPage"));
 
 function RouteLoading() {
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "#0a0a0a",
-      }}
-    >
-      <span
-        style={{
-          fontFamily: "Silkscreen, monospace",
-          fontSize: 11,
-          color: "#444",
-          letterSpacing: 2,
-        }}
-      >
-        Cargando...
-      </span>
-    </div>
-  );
+  return <BrandLoader />;
 }
 
 function SurveyRoute() {

@@ -1,3 +1,4 @@
+import { BrandLoader } from "../brand-loader";
 import { useNavigate } from "react-router";
 import { preloadDrop, redeemDropLink } from "../enter-drop";
 import { API_BASE } from "../api-base";
@@ -286,12 +287,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
   }
 
   if (isInitializing) {
-    return (
-      <div className="h-dvh flex flex-col justify-center items-center font-['Roboto'] bg-black text-white">
-        <div className="w-8 h-8 border-2 border-[#333] border-t-white rounded-full animate-spin mb-4" />
-        <p className="font-['Fira_Code'] text-[12px] opacity-60">Cargando tu perfil...</p>
-      </div>
-    );
+    return <BrandLoader label="Preparando tu lugar" />;
   }
 
   if (accessState === "missing") return <AccessNotice purpose="onboarding" />;

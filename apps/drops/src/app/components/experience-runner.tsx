@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Drop } from "./drop-types";
 import { FinalScreen } from "./final-screen";
+import { BrandLoader } from "./brand-loader";
 import { serverStartSession, uploadScene, completeSession, claimRewards, resumedIndex, currentSessionId, type WebClaim } from "./session-uploader";
 import { getStandaloneAccessToken } from "./access-context";
 
@@ -151,11 +152,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
         style={{ height: "100dvh", background: "#F3EFE7" }}
         allow="clipboard-write; vibrate"
       />
-      {!session && (
-        <div className="fixed inset-0 bg-[#F3EFE7] flex items-center justify-center">
-          <span className="font-['Fira_Code'] text-[12px] text-[#6B665E]">Cargando…</span>
-        </div>
-      )}
+      {!session && <BrandLoader label="Armando tu Drop" />}
     </>
   );
 }
