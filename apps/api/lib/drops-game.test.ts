@@ -399,3 +399,44 @@ test('escena: observación con ítems se lee como ráfaga; con número, como esc
   assert.equal(c.text, 'Gelatina');
   assert.equal(sceneItems('nada').length, 0);
 });
+
+import { isCrawler } from './drops-game.ts';
+test('vista previa de links: robots fuera, gente adentro', () => {
+  for (const ua of [
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    'WhatsApp/2.23.20.0 A',
+    'Twitterbot/1.0',
+    'TelegramBot (like TwitterBot)',
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0 Safari/537.36',
+    '',
+  ]) assert.equal(isCrawler(ua), true, ua);
+  for (const ua of [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 457.0.0.34.70',
+    'Mozilla/5.0 (Linux; Android 16; SM-A165M Build/BP4A.251205.006; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/500.0;]',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36',
+  ]) assert.equal(isCrawler(ua), false, ua);
+});
+
+import { ageGate, inlineOnboarding, profileNeed, profileUpdate } from './drops-game.ts';
+test('onboarding intercalado: qué falta, edad mínima y datos válidos', () => {
+  const cfg = { minAge: 18, onboarding: { mode: 'inline' } };
+  assert.equal(inlineOnboarding(cfg), true);
+  assert.equal(inlineOnboarding({ onboarding: { mode: 'single' } }), false);
+  assert.deepEqual(profileNeed({}), ['age', 'gender', 'zone']);
+  assert.deepEqual(profileNeed({ birth_date: '2000-01-01', gender: 'Mujer', province: 'CABA' }), []);
+  // Sin edad cargada entra (se pregunta adentro); con edad, manda la edad mínima.
+  assert.equal(ageGate(cfg, null), true);
+  assert.equal(ageGate(cfg, 17), false);
+  assert.equal(ageGate(cfg, 18), true);
+  assert.equal(ageGate({ minAge: 18 }, null), false);
+  const now = new Date('2026-12-02T12:00:00Z');
+  assert.deepEqual(profileUpdate('age', 22, 18, now), { birth_date: '2004-12-02' });
+  assert.equal(profileUpdate('age', 17, 18, now), null);
+  assert.equal(profileUpdate('age', 36, 18, now), null);
+  assert.deepEqual(profileUpdate('gender', 'No binario'), { gender: 'No binario' });
+  assert.equal(profileUpdate('gender', 'otro'), null);
+  assert.deepEqual(profileUpdate('zone', 'GBA Sur'), { province: 'GBA Sur', city: null });
+  assert.equal(profileUpdate('zone', 'Marte'), null);
+  assert.equal(profileUpdate('nickname', 'x'), null);
+});

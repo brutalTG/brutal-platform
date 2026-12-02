@@ -9,7 +9,8 @@
 -- (3 ítems de 10) y el resto 20. La 9 (vetar al invitado) y la 10 (apostar) no pagan y descuentan lo que el jugador puso,
 -- solo montos de content.costs. Total máximo: 320 − veto − apuesta. La apuesta se resuelve al cierre del Drop (pendiente).
 --
--- Mismo premio, misma fecha de sorteo y misma temporada que "Tu tribu". Onboarding de una pantalla (sin apodo).
+-- Mismo premio, misma fecha de sorteo y misma temporada que "Tu tribu". Onboarding intercalado: edad, zona y género se
+-- preguntan dentro del Drop (antes de las escenas 3, 7 y 11), sin pantalla previa.
 -- Queda en borrador: se publica desde el panel (Experimentos → Publicar), que cierra solo el Drop anterior.
 -- Idempotente (cartas por etiqueta, Drop por slug).
 
@@ -56,7 +57,7 @@ select 'dia-de-diciembre', 'UN DÍA DE DICIEMBRE', 'draft', (select id from econ
     'timeoutMessage', 'Brutal eligió por vos.',
     'multiplierCheckpoints', '{}'::jsonb,
     'experience', jsonb_build_object('src', '/x/dia-de-diciembre/index.html'),
-    'onboarding', jsonb_build_object('mode', 'single'),
+    'onboarding', jsonb_build_object('mode', 'inline'),
     'join', jsonb_build_object('code', 'dia-de-diciembre', 'open', false, 'max', 500),
     'splash', coalesce(
       (select config->'splash' from drops.drops where slug = 'tribu') || jsonb_build_object('staticLines', jsonb_build_array('> DROP 03', '> 16 escenas · 3 minutos y medio')),

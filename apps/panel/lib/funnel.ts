@@ -28,7 +28,7 @@ export type FunnelData = {
   error?: string;
 };
 
-const ONB_LABELS: Record<string, string> = { intro: 'Entrá a Brutal', nickname: 'Apodo', age: 'Edad', gender: 'Género', location: 'Dónde vivís', closing: 'Cierre' };
+const ONB_LABELS: Record<string, string> = { single: 'Pantalla única (edad, género, zona)', intro: 'Entrá a Brutal', nickname: 'Apodo', age: 'Edad', gender: 'Género', location: 'Dónde vivís', closing: 'Cierre' };
 // Campañas del equipo para probar (no son gente de los anuncios): van aparte, plegadas.
 const INTERNAL = new Set(['bauti', 'brutal', 'test', 'prueba']);
 const channelKind = (c: string): ChannelKind => {
@@ -123,7 +123,7 @@ export async function funnelData(win: FunnelWindow = 'hoy'): Promise<FunnelData>
     });
 
     // Onboarding: dónde se fueron los que no lo terminaron.
-    const order = ['intro', 'nickname', 'age', 'gender', 'location', 'closing'];
+    const order = ['intro', 'single', 'nickname', 'age', 'gender', 'location', 'closing'];
     const reachedOnb = new Map<string, number>(), leftOnb = new Map<string, number>();
     // Las pruebas internas no cuentan en el detalle del onboarding ni carta por carta.
     const real = nodes.filter((n) => channelKind(n.acquisition_channel ?? '') !== 'internal');

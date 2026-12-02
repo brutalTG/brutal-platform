@@ -16,6 +16,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Drop } from "./drop-types";
 import { FinalScreen } from "./final-screen";
 import { BrandLoader } from "./brand-loader";
+import { metaEvent } from "./meta-pixel";
+import { API_BASE } from "./api-base";
+import { userAuthHeaders } from "./access-context";
+
+/** Guarda un dato del perfil (con reintentos). Devuelve si con eso el perfil quedó completo. */
+async function saveProfileField(field: string, value: unknown): Promise<boolean> {
+  for (let i = 0; i < 5; i++) {
+    try {
+      const r = await fetch(`${API_BASE}/profile/field`, { method: "POST", headers: userAuthHeaders(), body: JSON.stringify({ field, value }) });
+      if (r.status === 400) return false;
+      if (r.ok) return Boolean((await r.json()).complete);
+    } catch {}
+    await new Promise((res) => setTimeout(res, 800 * (i + 1)));
+  }
+  return false;
+}
 import { serverStartSession, uploadScene, completeSession, claimRewards, resumedIndex, currentSessionId, type WebClaim } from "./session-uploader";
 import { getStandaloneAccessToken } from "./access-context";
 
@@ -36,6 +52,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
   const scenes = drop.questions;
   // La página de la experiencia carga en paralelo con la apertura de la partida; el init sale cuando están las dos.
   const frameReady = useRef(false);
+  const registered = useRef(false);
   const initSent = useRef(false);
 
   // Abre (o retoma) la partida antes de cargar la página: la página guarda su estado por partida.
@@ -65,7 +82,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
       const m = e.data as { type?: string } & Record<string, any>;
       if (m?.type === "brutal:ready") {
         frameReady.current = true;
-        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length }); }
+        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [] }); }
         return;
       }
       if (m?.type === "brutal:scene") {
@@ -78,6 +95,13 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
           .then((ok) => { if (!ok) failed.current = true; });
         return;
       }
+      if (m?.type === "brutal:profile") {
+        // Edad, zona o género contestados entre escenas: se guardan en el perfil. Con los tres, el onboarding está hecho.
+        saveProfileField(String(m.field), m.value).then((complete) => {
+          if (complete && !isTest && !registered.current) { registered.current = true; metaEvent("CompleteRegistration", "onboarding"); }
+        });
+        return;
+      }
       if (m?.type === "brutal:finish") finish(Number(m.tickets) || 0);
     };
     window.addEventListener("message", onMsg);
@@ -88,9 +112,9 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
   useEffect(() => {
     if (session && frameReady.current && !initSent.current) {
       initSent.current = true;
-      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length });
+      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [] });
     }
-  }, [session, post, isTest, scenes.length]);
+  }, [session, post, isTest, scenes.length, drop.profileNeed]);
 
   if (startError) {
     return (

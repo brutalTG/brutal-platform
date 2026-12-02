@@ -51,6 +51,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .hl.s{font-size:26px}
 mark{color:#151413;background:linear-gradient(transparent .1em,var(--yel) .1em,var(--yel) calc(100% - .06em),transparent calc(100% - .06em));padding:0 .12em;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .sub{margin:-6px 0 0;font-size:14px;color:var(--mut)}
+.agev{align-self:flex-end;margin:-6px 4px -10px 0;font:56px/1 Anton,Impact,sans-serif;opacity:.3}
+.agev.on{opacity:1}
 .opt{display:flex;align-items:center;width:100%;min-height:54px;border:2px solid var(--ink);border-radius:14px;padding:12px 16px;font-weight:700;font-size:16px;background:var(--card);transition:transform .1s,background-color .15s,color .15s}
 .opt:active{transform:scale(.985)}
 .opt.on{background:var(--ink);color:var(--yel)}
@@ -485,7 +487,7 @@ mark{color:#151413;background:linear-gradient(transparent .1em,var(--yel) .1em,v
 {
 /* ---------- puente con el reproductor (experience-runner.tsx) ---------- */
 const EMBED = window.parent !== window;
-const BRIDGE = { test: !EMBED, session: null, from: 0 };
+const BRIDGE = { test: !EMBED, session: null, from: 0, need: new Set() };
 const toHost = (m) => { if (EMBED) try { window.parent.postMessage(m, location.origin); } catch (_) {} };
 const KEY = () => 'brutal_x03_' + (BRIDGE.session || 'local');
 const save = () => { try { localStorage.setItem(KEY(), JSON.stringify({ st, i: st.i })); } catch (_) {} };
@@ -625,6 +627,9 @@ function head(n, ctx, q, small) {
 const add = (h) => { const e = typeof h === 'string' ? el(h) : h; scr.appendChild(e); return e; };
 const addF = (h) => { const e = typeof h === 'string' ? el(h) : h; foot.appendChild(e); return e; };
 function go(i) {
+  // Onboarding intercalado: antes de ciertas escenas (o del cierre, si quedó algo) va un dato del perfil.
+  const pf = typeof i === 'number' ? PROFILE_AT[i] : i === 'espejo' ? PROFILE_ORDER.find(needs) : null;
+  if (pf && needs(pf)) return askProfile(pf, i);
   clearTimers(); item = null;
   st.i = i; frame(i);
   scr.innerHTML = ''; foot.innerHTML = ''; scr.scrollTop = 0;
@@ -632,6 +637,47 @@ function go(i) {
   (typeof i === 'number' ? CARDS[i] : SCREENS[i])();
   later(arm, 340);
   if (dbgOpen) drawDbg();
+}
+
+/* ---------- perfil intercalado (edad, zona, género): no son escenas ni suman tickets ---------- */
+const PROFILE_AT = { 3: 'age', 7: 'zone', 11: 'gender' };
+const PROFILE_ORDER = ['age', 'zone', 'gender'];
+const needs = (f) => BRIDGE.need.has(f) && !(st.prof && st.prof[f] !== undefined);
+const PROFILE = {
+  age: { at: '10:15', ctx: 'En la puerta del edificio te piden el DNI.', label: 'Te frenan en la entrada', q: '¿Cuántos [[años]] tenés?' },
+  zone: { at: '16:45', ctx: 'Cerrás la compu y salís.', label: 'Salís del laburo', q: '¿Para [[dónde]] volvés?', opts: ['CABA', 'GBA Norte', 'GBA Sur', 'GBA Oeste', 'Interior'] },
+  gender: { at: '21:00', ctx: 'Te bajás una app de citas. Antes de deslizar, el perfil.', label: 'Armando el perfil', q: '¿Cómo te [[identificás]]?', opts: ['Hombre', 'Mujer', 'No binario', 'Prefiero no decir'] }
+};
+const AGE_MIN = 18, AGE_MAX = 35;
+function askProfile(f, then) {
+  clearTimers(); item = null;
+  frame(typeof then === 'number' ? then : 17);
+  const P = PROFILE[f];
+  $('#clk').textContent = 'VIE 18/12 · ' + P.at;
+  scr.innerHTML = ''; foot.innerHTML = ''; scr.scrollTop = 0;
+  scr.classList.remove('in'); void scr.offsetWidth; scr.classList.add('in');
+  scr.insertAdjacentHTML('beforeend', '<div class="kick"><b>' + P.at + '</b><span>' + esc(P.label) + '</span></div><p class="ctx">' + esc(P.ctx) + '</p><h1 class="hl">' + mk(P.q) + '</h1>');
+  const done = (v) => {
+    st.prof = st.prof || {}; st.prof[f] = v; save();
+    toHost({ type: 'brutal:profile', field: f, value: v });
+    later(() => go(then), 450);
+  };
+  if (f === 'age') {
+    const big = add('<div class="agev">¿?</div>');
+    const err = el('<p class="err"></p>');
+    const s = slider(scr, { left: String(AGE_MIN), right: String(AGE_MAX), value: 25, label: 'Edad', change: (v, t) => { if (!t) return; err.textContent = ''; big.textContent = String(Math.round(AGE_MIN + v / 100 * (AGE_MAX - AGE_MIN))); big.classList.add('on'); } });
+    addF(err);
+    const b = addF('<button class="cta">Mostrar el DNI</button>');
+    b.onclick = () => { if (st.prof && st.prof.age !== undefined) return; if (!s.touched()) { err.textContent = 'Mové el deslizador hasta tu edad.'; return; } done(Math.round(AGE_MIN + s.get() / 100 * (AGE_MAX - AGE_MIN))); };
+  } else {
+    const w = add('<div class="opts"></div>');
+    P.opts.forEach(t => {
+      const b = el('<button class="opt"></button>'); b.textContent = t;
+      b.onclick = () => { if (st.prof && st.prof[f] !== undefined) return; b.classList.add('on'); done(t); };
+      w.appendChild(b);
+    });
+  }
+  later(arm, 340);
 }
 
 /* ---------- gestos ---------- */
@@ -1144,7 +1190,7 @@ if (EMBED) {
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== window.parent) return;
     const m = e.data || {};
-    if (m.type === 'brutal:init') { BRIDGE.from = Number(m.from) || 0; BRIDGE.session = m.session || null; BRIDGE.test = !!m.test; boot(); }
+    if (m.type === 'brutal:init') { BRIDGE.from = Number(m.from) || 0; BRIDGE.session = m.session || null; BRIDGE.test = !!m.test; BRIDGE.need = new Set(Array.isArray(m.need) ? m.need : []); boot(); }
   });
   toHost({ type: 'brutal:ready' });
   setTimeout(boot, 4000); // si el reproductor no contesta, igual arranca (sin guardar estado por partida)

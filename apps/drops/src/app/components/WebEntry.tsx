@@ -68,6 +68,7 @@ export default function WebEntry() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (data.crawler) return; // vista previa de un link (robot): se queda en la pantalla de carga
       if (!res.ok || !data.url) throw new Error(data.message || "No pudimos abrir el Drop. Probá de nuevo.");
       try { localStorage.setItem(KEY, JSON.stringify({ url: data.url, token: data.token, intro: data.intro ?? null, at: Date.now() })); } catch {}
       if (!data.token) { window.location.replace(data.url); return; } // API vieja

@@ -651,3 +651,47 @@ export function whatsappChannel(text: string | null | undefined) {
   const t = String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ');
   return t === 'JUGAR' ? 'ads:whatsapp-jugar' : 'whatsapp';
 }
+
+/**
+ * Robots que abren el link para armar la vista previa (Facebook, Instagram, WhatsApp, X…) o para indexarlo.
+ * No son gente: no se crea nodo ni cuentan en el embudo.
+ */
+export function isCrawler(userAgent: string | null | undefined) {
+  const ua = String(userAgent ?? '');
+  if (!ua.trim()) return true;
+  return /facebookexternalhit|facebot|meta-externalagent|meta-externalfetcher|whatsapp\/|telegrambot|twitterbot|slackbot|discordbot|linkedinbot|pinterest|skypeuripreview|embedly|googlebot|google-inspectiontool|bingbot|applebot|yandex|duckduckbot|headlesschrome|lighthouse|crawler|spider|\bbot\b/i.test(ua);
+}
+
+// ---------- Perfil dentro del Drop (onboarding intercalado) ----------
+export const PROFILE_GENDERS = ['Hombre', 'Mujer', 'No binario', 'Prefiero no decir'];
+export const PROFILE_ZONES = ['CABA', 'GBA Norte', 'GBA Sur', 'GBA Oeste', 'Interior'];
+
+/** El Drop pregunta edad, género y zona entre las escenas, sin pantalla previa (config.onboarding.mode = 'inline'). */
+export function inlineOnboarding(config: unknown) {
+  return (config as any)?.onboarding?.mode === 'inline';
+}
+
+/** Qué le falta al perfil: lo que el Drop tiene que preguntar entre escenas. */
+export function profileNeed(n: { birth_date?: string | null; gender?: string | null; province?: string | null }) {
+  return [...(n.birth_date ? [] : ['age']), ...(n.gender ? [] : ['gender']), ...(n.province ? [] : ['zone'])];
+}
+
+/**
+ * Edad mínima del Drop. Con el onboarding intercalado la edad todavía no está cargada al entrar: se deja jugar
+ * y se pregunta adentro (el deslizador arranca en la edad mínima). Con edad cargada manda la regla de siempre.
+ */
+export function ageGate(config: unknown, age: number | null) {
+  if (age === null && inlineOnboarding(config)) return true;
+  return ageAllowed((config as any)?.minAge, age);
+}
+
+/** Un dato del perfil contestado dentro del Drop: lo que se guarda en el nodo, o null si no es válido. */
+export function profileUpdate(field: unknown, value: unknown, minAge = 15, now = new Date()) {
+  if (field === 'age') {
+    const age = Number.parseInt(String(value ?? ''), 10);
+    return age >= Math.max(15, minAge) && age <= 35 ? { birth_date: birthDateFromAge(age, now) } : null;
+  }
+  if (field === 'gender') return PROFILE_GENDERS.includes(String(value)) ? { gender: String(value) } : null;
+  if (field === 'zone') return PROFILE_ZONES.includes(String(value)) ? { province: String(value), city: null } : null;
+  return null;
+}

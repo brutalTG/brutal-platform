@@ -3,7 +3,7 @@ import { env } from './env';
 import { from, must } from './db';
 import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
-import {
+import { isCrawler, ageGate, inlineOnboarding, profileNeed, profileUpdate,
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
   resolveReward, sceneTickets, sessionMultiplier, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
@@ -129,7 +129,7 @@ export async function joinShared(b: { code?: unknown; client?: unknown; source?:
 }
 
 // ---------- Nodo ----------
-type Node = { id: string; status: string; acquisition_channel?: string | null; nickname: string | null; age: number | null; is_minor: boolean; adult_verified: boolean; province: string | null; birth_date: string | null; pseudonym_id: string };
+type Node = { id: string; status: string; acquisition_channel?: string | null; nickname: string | null; age: number | null; is_minor: boolean; adult_verified: boolean; province: string | null; gender?: string | null; birth_date: string | null; pseudonym_id: string };
 
 async function nodeOf(nodeId: string): Promise<Node> {
   const n = await must(from('core', 'nodes').select('id, status, acquisition_channel, nickname, birth_date, province, gender, city').eq('id', nodeId).maybeSingle(), 'nodo') as any;
@@ -253,6 +253,8 @@ function playableDrop(d: DropRow, cards: DQ[], node: Node) {
     ...(cfg.splash ? { splash: cfg.splash } : {}),
     // Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas.
     ...(cfg.experience?.src ? { experience: { src: String(cfg.experience.src) } } : {}),
+    // Onboarding intercalado: qué datos del perfil pregunta el Drop entre escenas (a los nodos de WhatsApp, nada).
+    ...(inlineOnboarding(cfg) ? { profileNeed: profileNeed(node) } : {}),
     ...(detectorConfig(cfg.detector) ? { detector: detectorConfig(cfg.detector) } : {}),
     questions: cards.map((c) => {
       const q = c.questions;
@@ -280,7 +282,7 @@ export async function activeDrop(a: Access) {
   if (!playable(node, a.test)) throw new HttpError(403, 'not_authorized', 'Not authorized');
   const d = await dropFor(a);
   if (!d) throw new HttpError(404, 'no_active_drop', 'No active drop');
-  if (!ageAllowed(d.config?.minAge, node.age)) throw new HttpError(403, 'age_restricted', 'Este Drop es para mayores de edad');
+  if (!ageGate(d.config, node.age)) throw new HttpError(403, 'age_restricted', 'Este Drop es para mayores de edad');
   const cards = await cardsOf(d.id);
   if (!cards.length) throw new HttpError(404, 'no_questions', 'Active drop has no questions for this user');
   return playableDrop(d, cards, node);
@@ -297,7 +299,7 @@ export async function gate(a: Access) {
   if (!a.test && ['blocked', 'archived'].includes(node.status)) return { status: 'denied', reason: 'blocked' };
   if (!a.test && node.status === 'waitlisted') return { status: 'denied', reason: 'pending' };
   const d = await dropFor(a);
-  if (d && !ageAllowed(d.config?.minAge, node.age)) return { status: 'denied', reason: 'age' };
+  if (d && !ageGate(d.config, node.age)) return { status: 'denied', reason: 'age' };
   if (d && !a.test) {
     const s = await sessionOf(node.pseudonym_id, d.id);
     if (s?.claimed_at) return { status: 'completed' };
@@ -558,6 +560,8 @@ export async function claimDrop(a: Access, body: { dropId?: string; drop_id?: st
 // ---------- Entrada web desde anuncios ----------
 /** Alguien llega desde un anuncio (o el link de un amigo): nodo invitado sin teléfono y link al onboarding. */
 export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown }, userAgent?: string | null) {
+  // La vista previa de un link (Facebook, WhatsApp…) no es una persona: no crea nodo ni entra al embudo.
+  if (isCrawler(userAgent)) return { ok: true, crawler: true };
   const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
   if (!d) throw new HttpError(410, 'no_drop', 'Ahora no hay ningún Drop en juego. Volvé en unos días.');
   const ref = cleanReferral(b.ref);
@@ -767,7 +771,7 @@ export async function leaderboard(limit = 20) {
 // ---------- Onboarding ----------
 async function nextAfterOnboarding(node: Node) {
   const d = await dropFor({ linkId: '', nodeId: node.id, purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
-  if (!d || !ageAllowed(d.config?.minAge, node.age)) return { nextAction: 'waitlist', dropUrl: null, dropId: null, dropName: null };
+  if (!d || !ageGate(d.config, node.age)) return { nextAction: 'waitlist', dropUrl: null, dropId: null, dropName: null };
   const s = await sessionOf(node.pseudonym_id, d.id);
   if (s?.claimed_at) return { nextAction: 'waitlist', dropUrl: null, dropId: null, dropName: null };
   const link = await createDropsLink(node.id, { purpose: 'drop', dropSlug: d.slug, hours: 48 });
@@ -796,7 +800,7 @@ async function introFor(a: Access) {
 }
 
 // ---------- Embudo ----------
-const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'link', 'js_error']);
+const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error']);
 /** Un paso del embudo que solo ve el teléfono (la placa, cada pregunta del onboarding). Una vez por persona y paso. */
 export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknown; drop?: unknown }) {
   const step = String(b.step ?? '');
@@ -813,14 +817,15 @@ async function liveDropHints(a: Access) {
   const d = await dropFor({ ...a, purpose: 'drop', destination: 'drop' }).catch(() => null);
   const cfg = (d?.config as any) ?? {};
   const src = typeof cfg.experience?.src === 'string' && cfg.experience.src.startsWith('/') ? cfg.experience.src : null;
-  return { single: cfg.onboarding?.mode === 'single', experience: src };
+  return { single: cfg.onboarding?.mode === 'single', inline: inlineOnboarding(cfg), experience: src };
 }
 
 export async function applyInit(a: Access) {
   // En paralelo: el perfil, los textos del onboarding y el Drop en juego (antes iban de a uno).
   const [node, onboarding, hints] = await Promise.all([nodeOf(a.nodeId), onboardingTexts(), liveDropHints(a)]);
   const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding, single: hints.single, experience: hints.experience };
-  if (onboarded(node) && playable(node, a.test)) return { ...base, ...(await nextAfterOnboarding(node)) };
+  // Con el onboarding intercalado se entra directo al Drop: edad, género y zona se preguntan adentro.
+  if ((onboarded(node) || hints.inline) && playable(node, a.test)) return { ...base, inline: hints.inline, intro: hints.inline ? await introFor(a).catch(() => null) : undefined, ...(await nextAfterOnboarding(node)) };
   return { ...base, nextAction: 'onboarding', dropUrl: null, dropId: null, dropName: null, intro: await introFor(a).catch(() => null) };
 }
 
@@ -952,4 +957,21 @@ export async function dropTts(a: Access, b: { text?: string }) {
   const voice = d.config?.voice ?? exp?.definition?.voice;
   if (!voice?.voice_id) throw new HttpError(503, 'voice_not_configured', 'Sin voz configurada');
   return tts(text, voice);
+}
+
+// ---------- Perfil dentro del Drop ----------
+/** Un dato del perfil contestado entre escenas (edad, género o zona). Con los tres completos, el onboarding queda hecho. */
+export async function saveProfileField(a: Access, b: { field?: unknown; value?: unknown }) {
+  const node = await nodeOf(a.nodeId);
+  const d = await dropFor(a);
+  const update = profileUpdate(b.field, b.value, Number((d?.config as any)?.minAge) || 15);
+  if (!update) throw new HttpError(400, 'bad_profile_field', 'Dato inválido');
+  const now = new Date().toISOString();
+  const next = { birth_date: node.birth_date, gender: node.gender, province: node.province, ...update };
+  const complete = profileNeed(next).length === 0;
+  await must(from('core', 'nodes').update({
+    ...update, ...(complete && ['pending', 'waitlisted'].includes(node.status) ? { status: 'active' } : {}), last_active_at: now,
+  }).eq('id', node.id), 'guardar perfil');
+  if (complete) await from('drops', 'funnel_events').upsert({ node_id: node.id, step: 'onb_done', detail: '' }, { onConflict: 'node_id,step,detail', ignoreDuplicates: true });
+  return { ok: true, complete };
 }

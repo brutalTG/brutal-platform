@@ -108,6 +108,14 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
   const [intro, setIntro] = useState<Intro | null>(initialIntro);
   const dropSlug = useRef<string | null>(initialIntro?.slug ?? null);
   const entered = useRef(false); // ya tocó ENTRO: que la carga no vuelva a mostrar la placa
+  // Onboarding intercalado: el link del Drop llega con la placa en pantalla y se usa al tocar ENTRO.
+  const pendingDrop = useRef<string | null>(null);
+  const [goingToDrop, setGoingToDrop] = useState(false);
+  const enterDrop = useCallback(async (url: string) => {
+    setGoingToDrop(true);
+    const to = await redeemDropLink(url);
+    if (to) navigate(to, { replace: true }); else window.location.replace(url);
+  }, [navigate]);
   // Embudo en vivo: lo que solo ve el teléfono (la placa y cada pregunta). Si falla, no frena nada.
   const track = useCallback((step: string, detail = "") => {
     fetch(`${API_BASE}/funnel`, { method: "POST", headers: userAuthHeaders(), body: JSON.stringify({ step, detail, drop: dropSlug.current }), keepalive: true }).catch(() => {});
@@ -139,6 +147,21 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "invalid_access");
+        // Onboarding intercalado (edad, género y zona dentro del Drop): de la placa se pasa directo al Drop.
+        if (data.inline && data.nextAction === "drop" && data.dropUrl) {
+          preloadDrop(data.experience ?? null);
+          if (data.intro?.slug) dropSlug.current = data.intro.slug;
+          if (entered.current) { enterDrop(data.dropUrl); return; }
+          pendingDrop.current = data.dropUrl;
+          if (!initialIntro && data.intro?.splash && data.intro.splash.mode !== "none") {
+            setIntro(data.intro);
+            track("intro_view");
+            metaEvent("ViewContent", data.intro.slug, { content_name: data.intro.slug });
+          }
+          if (!initialIntro && !(data.intro?.splash && data.intro.splash.mode !== "none")) { enterDrop(data.dropUrl); return; }
+          setAccessState("ready");
+          return;
+        }
         const merged = mergeOnboarding(data.onboarding);
         setAllSteps(merged);
         setSingle(Boolean(data.single));
@@ -281,11 +304,13 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
           entered.current = true;
           track("intro_enter");
           setIntro(null);
+          if (pendingDrop.current) enterDrop(pendingDrop.current);
         }}
       />
     );
   }
 
+  if (goingToDrop) return <BrandLoader label="Armando tu Drop" />;
   if (isInitializing) {
     return <BrandLoader label="Preparando tu lugar" />;
   }
@@ -436,10 +461,10 @@ function SingleOnboardingScreen({ onDone, track }: { onDone: (r: SingleResult) =
       phone: "whatsapp_verified", nickname: "", age: a.age, gender: a.gender, location: a.location, platforms: [],
       referralCode: "", referredBy: getReferrerCode() || undefined, positionBoost: 0, single: true,
     });
-    if (!result.ok) { setSubmitting(false); setError("No pudimos guardar. Revisá tu conexión e intentá de nuevo."); return; }
+    if (!result.ok) { track("onb_single", "save_error"); setSubmitting(false); setError("No pudimos guardar. Revisá tu conexión e intentá de nuevo."); return; }
     metaEvent("CompleteRegistration", "onboarding");
     if (result.referralCode) { try { localStorage.setItem("brutal_own_referral_code", result.referralCode); } catch {} }
     onDone({ queuePosition: result.queuePosition || 0, referralCode: result.referralCode || "", nextAction: result.nextAction || "waitlist", dropUrl: result.dropUrl || null, dropName: result.dropName || null });
   };
-  return <SingleOnboarding onSubmit={submit} submitting={submitting} error={error} />;
+  return <SingleOnboarding onSubmit={submit} submitting={submitting} error={error} onEvent={(d) => track("onb_single", d)} />;
 }
