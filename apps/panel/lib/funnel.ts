@@ -9,7 +9,9 @@
 
 import { from } from './db';
 
-export type FunnelWindow = '1h' | 'hoy' | '7d';
+export type FunnelWindow = '1h' | 'hoy' | 'ayer' | 'hoy_ayer' | '7d' | 'todo';
+/** Experimentos (Drops) para elegir en el embudo: el que está en juego primero. */
+export type FunnelDropOption = { slug: string; name: string; status: string; from: string | null; to: string | null };
 /** meta: el evento del Pixel de Meta que corresponde a este paso, para comparar con el Administrador de eventos. */
 export type FunnelStep = { key: string; label: string; n: number; meta?: string };
 /** ads = anuncios reales; organic = sin anuncio (WhatsApp, web, amigos); internal = pruebas del equipo. */
@@ -18,7 +20,10 @@ export type FunnelChannel = { channel: string; label: string; kind: ChannelKind;
 export type FunnelData = {
   at: string;
   window: FunnelWindow;
-  drop: { slug: string; name: string } | null;
+  drop: { slug: string; name: string; from: string | null; to: string | null } | null;
+  drops: FunnelDropOption[];
+  /** El rango que de verdad se mira: la ventana recortada a cuando el experimento estuvo en juego. */
+  range: { from: string; to: string | null };
   channels: FunnelChannel[];
   /** Dónde se bajan en el onboarding: personas cuya última pregunta vista fue esa y no lo terminaron. */
   onboardingDrop: { step: string; label: string; reached: number; leftHere: number }[];
@@ -41,14 +46,23 @@ const channelLabel = (c: string) =>
     : c === 'ads:amigo' ? 'Link de un amigo' : c === 'web' ? 'Web sin campaña'
     : channelKind(c) === 'internal' ? `Prueba: ${c.slice(4)}` : c.startsWith('ads:') ? `Anuncio → Drop (campaña "${c.slice(4)}")` : c;
 
-function sinceOf(w: FunnelWindow) {
-  const now = Date.now();
-  if (w === '1h') return new Date(now - 3600_000).toISOString();
-  if (w === '7d') return new Date(now - 7 * 86400_000).toISOString();
-  // Hoy en Buenos Aires (UTC-3).
-  const ar = new Date(now - 3 * 3600_000);
-  return new Date(Date.UTC(ar.getUTCFullYear(), ar.getUTCMonth(), ar.getUTCDate()) + 3 * 3600_000).toISOString();
+/** Medianoche de Buenos Aires (UTC-3) de hoy, en ISO; days = días para atrás. */
+function arMidnight(days = 0) {
+  const ar = new Date(Date.now() - 3 * 3600_000);
+  return new Date(Date.UTC(ar.getUTCFullYear(), ar.getUTCMonth(), ar.getUTCDate() - days) + 3 * 3600_000).toISOString();
 }
+/** Ventana de tiempo: desde y hasta (null = ahora). 'todo' = desde siempre (lo recorta el experimento). */
+function rangeOf(w: FunnelWindow): { since: string; until: string | null } {
+  const now = Date.now();
+  if (w === '1h') return { since: new Date(now - 3600_000).toISOString(), until: null };
+  if (w === '7d') return { since: new Date(now - 7 * 86400_000).toISOString(), until: null };
+  if (w === 'ayer') return { since: arMidnight(1), until: arMidnight(0) };
+  if (w === 'hoy_ayer') return { since: arMidnight(1), until: null };
+  if (w === 'todo') return { since: new Date(0).toISOString(), until: null };
+  return { since: arMidnight(0), until: null };
+}
+const maxIso = (a: string, b: string | null) => (b && b > a ? b : a);
+const minIso = (a: string | null, b: string | null) => (!a ? b : !b ? a : a < b ? a : b);
 
 async function chunked<T>(ids: string[], size: number, fn: (part: string[]) => Promise<T[]>) {
   const out: T[] = [];
@@ -56,21 +70,38 @@ async function chunked<T>(ids: string[], size: number, fn: (part: string[]) => P
   return out;
 }
 
-export async function funnelData(win: FunnelWindow = 'hoy'): Promise<FunnelData> {
+/**
+ * Embudo de un experimento (Drop): la gente nueva que llegó mientras ese Drop estaba en juego, dentro de la ventana
+ * elegida. Así hoy y ayer no mezclan a los que entraron por un Drop con los que entraron por el siguiente.
+ * Sin slug: el que está en juego.
+ */
+export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | null): Promise<FunnelData> {
   const at = new Date().toISOString();
-  const empty: FunnelData = { at, window: win, drop: null, channels: [], onboardingDrop: [], cards: [], liveNow: 0 };
+  const r0 = rangeOf(win);
+  const empty: FunnelData = { at, window: win, drop: null, drops: [], range: { from: r0.since, to: r0.until }, channels: [], onboardingDrop: [], cards: [], liveNow: 0 };
   try {
-    const since = sinceOf(win);
-    const { data: live } = await from('drops', 'drops').select('id, slug, name').eq('status', 'live').order('published_at', { ascending: false }).limit(1);
-    const drop = (live ?? [])[0] as { id: string; slug: string; name: string } | undefined;
+    const { data: dropRows } = await from('drops', 'drops').select('id, slug, name, status, published_at, closes_at, config')
+      .in('status', ['live', 'closed']).not('published_at', 'is', null).order('published_at', { ascending: false }).limit(12);
+    const all = (dropRows ?? []) as { id: string; slug: string; name: string; status: string; published_at: string | null; closes_at: string | null; config: any }[];
+    const drops: FunnelDropOption[] = all.map((d) => ({ slug: d.slug, name: d.name, status: d.status, from: d.published_at, to: d.status === 'live' ? null : d.closes_at }));
+    const drop = (dropSlug ? all.find((d) => d.slug === dropSlug) : null) ?? all.find((d) => d.status === 'live') ?? all[0];
+    // La ventana recortada al tiempo en juego del experimento.
+    const since = drop ? maxIso(r0.since, drop.published_at) : r0.since;
+    const until = drop ? minIso(r0.until, drop.status === 'live' ? null : drop.closes_at) : r0.until;
+    const inline = drop?.config?.onboarding?.mode === 'inline';
+    const dropInfo = drop ? { slug: drop.slug, name: drop.name, from: drop.published_at, to: drop.status === 'live' ? null : drop.closes_at } : null;
+    Object.assign(empty, { drop: dropInfo, drops, range: { from: since, to: until } });
+    if (until && until <= since) return empty;
 
-    const { data: nodesRaw, error } = await from('core', 'nodes')
-      .select('id, acquisition_channel, nickname, created_at').gte('created_at', since).not('acquisition_channel', 'like', 'grupo:%')
-      .not('acquisition_channel', 'in', '(panel_preview,qa)').order('created_at').limit(5000);
+    let q = from('core', 'nodes')
+      .select('id, acquisition_channel, nickname, created_at, birth_date, gender, province').gte('created_at', since).not('acquisition_channel', 'like', 'grupo:%')
+      .not('acquisition_channel', 'in', '(panel_preview,qa)');
+    if (until) q = q.lt('created_at', until);
+    const { data: nodesRaw, error } = await q.order('created_at').limit(5000);
     if (error) return { ...empty, error: error.message };
-    const nodes = (nodesRaw ?? []) as { id: string; acquisition_channel: string | null; nickname: string | null; created_at: string }[];
+    const nodes = (nodesRaw ?? []) as { id: string; acquisition_channel: string | null; nickname: string | null; created_at: string; birth_date: string | null; gender: string | null; province: string | null }[];
     const ids = nodes.map((n) => n.id);
-    if (!ids.length) return { ...empty, drop: drop ? { slug: drop.slug, name: drop.name } : null };
+    if (!ids.length) return empty;
 
     const events = await chunked(ids, 200, async (part) => ((await from('drops', 'funnel_events').select('node_id, step, detail, created_at').in('node_id', part)).data ?? []) as any[]);
     const pseus = await chunked(ids, 200, async (part) => ((await from('core', 'node_pseudonyms').select('node_id, pseudonym_id').in('node_id', part)).data ?? []) as any[]);
@@ -110,7 +141,16 @@ export async function funnelData(win: FunnelWindow = 'hoy'): Promise<FunnelData>
       const first = channel === 'ads:whatsapp-jugar' || channel === 'whatsapp' ? 'Escribieron al bot' : 'Abrieron el link';
       return {
         channel, label: channelLabel(channel), kind: channelKind(channel), liveNow: count(isLive),
-        steps: [
+        steps: inline ? [
+          // Onboarding intercalado: edad, zona y género se contestan adentro del Drop, después de empezarlo.
+          { key: 'in', label: first, n: list.length },
+          { key: 'intro', label: 'Vieron la placa', meta: 'ViewContent', n: count((n) => has(n, 'intro_view') || has(n, 'intro_enter') || started(n)) },
+          { key: 'enter', label: 'Tocaron ENTRO', n: count((n) => has(n, 'intro_enter') || started(n)) },
+          { key: 'start', label: 'Empezaron el Drop', n: count(started) },
+          { key: 'onb', label: 'Completaron edad, zona y género', meta: 'CompleteRegistration', n: count(onboarded) },
+          { key: 'done', label: 'Terminaron el Drop', meta: 'Lead', n: count(done) },
+          { key: 'claim', label: 'Reclamaron por WhatsApp', n: count((n) => claimers.has(n.id)) },
+        ] : [
           { key: 'in', label: first, n: list.length },
           { key: 'intro', label: 'Vieron la placa', meta: 'ViewContent', n: count((n) => has(n, 'intro_view') || has(n, 'intro_enter') || onboarded(n)) },
           { key: 'enter', label: 'Tocaron ENTRO', n: count((n) => has(n, 'intro_enter') || onboarded(n)) },
@@ -135,7 +175,22 @@ export async function funnelData(win: FunnelWindow = 'hoy'): Promise<FunnelData>
       for (let i = 0; i <= Math.max(idx, 0); i++) reachedOnb.set(order[i], (reachedOnb.get(order[i]) ?? 0) + 1);
       if (!n.nickname && !ev.get(n.id)?.has('onb_done') && !recent(last.at, 10)) leftOnb.set(last.detail, (leftOnb.get(last.detail) ?? 0) + 1);
     }
-    const onboardingDrop = order.filter((s) => reachedOnb.has(s)).map((s) => ({ step: s, label: ONB_LABELS[s] ?? s, reached: reachedOnb.get(s) ?? 0, leftHere: leftOnb.get(s) ?? 0 }));
+    let onboardingDrop = order.filter((s) => reachedOnb.has(s)).map((s) => ({ step: s, label: ONB_LABELS[s] ?? s, reached: reachedOnb.get(s) ?? 0, leftHere: leftOnb.get(s) ?? 0 }));
+    if (inline) {
+      // Intercalado: de los que empezaron el Drop, cuántos contestaron cada dato (antes de las escenas 3, 7 y 11).
+      const startedReal = real.filter((n) => sessByNode.has(n.id));
+      const sessOf = (n: (typeof nodes)[number]) => sessByNode.get(n.id);
+      const gone = (n: (typeof nodes)[number]) => { const x = sessOf(n); return Boolean(x && x.status !== 'completed' && !recent(lastAnswer.get(x.id) ?? x.started_at, 10)); };
+      const row = (step: string, label: string, ok: (n: (typeof nodes)[number]) => boolean, before: number) => ({
+        step, label, reached: startedReal.filter((n) => ok(n) || Number(sessOf(n)?.position ?? 0) >= before).length,
+        leftHere: startedReal.filter((n) => !ok(n) && gone(n) && Number(sessOf(n)?.position ?? 0) === before).length,
+      });
+      onboardingDrop = [
+        row('age', 'Edad (antes de la escena 3)', (n) => Boolean(n.birth_date), 2),
+        row('zone', 'Zona (antes de la escena 7)', (n) => Boolean(n.province), 6),
+        row('gender', 'Género (antes de la escena 11)', (n) => Boolean(n.gender), 10),
+      ];
+    }
 
     // Drop: carta por carta.
     let cards: FunnelData['cards'] = [];
@@ -151,7 +206,7 @@ export async function funnelData(win: FunnelWindow = 'hoy'): Promise<FunnelData>
       });
     }
 
-    return { at, window: win, drop: drop ? { slug: drop.slug, name: drop.name } : null, channels, onboardingDrop, cards, liveNow: channels.filter((c) => c.kind !== 'internal').reduce((t, c) => t + c.liveNow, 0) };
+    return { ...empty, channels, onboardingDrop, cards, liveNow: channels.filter((c) => c.kind !== 'internal').reduce((t, c) => t + c.liveNow, 0) };
   } catch (e) {
     return { ...empty, error: e instanceof Error ? e.message : String(e) };
   }

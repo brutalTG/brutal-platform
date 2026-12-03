@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { funnelData, type FunnelData, type FunnelWindow } from '@/lib/funnel';
 import { Card, CardHeader } from '@/components/ui/primitives';
 
-const WINDOWS: [FunnelWindow, string][] = [['1h', 'Última hora'], ['hoy', 'Hoy'], ['7d', '7 días']];
+const WINDOWS: [FunnelWindow, string][] = [['1h', 'Última hora'], ['hoy', 'Hoy'], ['ayer', 'Ayer'], ['hoy_ayer', 'Hoy y ayer'], ['7d', '7 días'], ['todo', 'Todo el experimento']];
+const dayTime = (iso: string) => new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
 
@@ -12,22 +13,32 @@ export function FunnelLive({ initial }: { initial: FunnelData }) {
   const [data, setData] = useState(initial);
   const [win, setWin] = useState<FunnelWindow>(initial.window);
   const [pending, start] = useTransition();
+  const [slug, setSlug] = useState<string | null>(initial.drop?.slug ?? null);
   const winRef = useRef(win);
   winRef.current = win;
+  const slugRef = useRef(slug);
+  slugRef.current = slug;
 
-  const refresh = useCallback(() => start(async () => { setData(await funnelData(winRef.current)); }), []);
+  const refresh = useCallback(() => start(async () => { setData(await funnelData(winRef.current, slugRef.current)); }), []);
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 15_000);
     const onVis = () => { if (document.visibilityState === 'visible') refresh(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
   }, [refresh]);
-  useEffect(() => { refresh(); }, [win, refresh]);
+  useEffect(() => { refresh(); }, [win, slug, refresh]);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex rounded-md border border-border p-0.5" role="tablist">
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-fg-3">Experimento</span>
+          <select value={slug ?? ''} onChange={(e) => setSlug(e.target.value || null)}
+            className="rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-fg">
+            {data.drops.map((d) => <option key={d.slug} value={d.slug}>{d.name}{d.status === 'live' ? ' · en juego' : ''}</option>)}
+          </select>
+        </label>
+        <div className="flex flex-wrap rounded-md border border-border p-0.5" role="tablist">
           {WINDOWS.map(([k, label]) => (
             <button key={k} role="tab" aria-selected={win === k} onClick={() => setWin(k)}
               className={`rounded px-3 py-1.5 text-sm ${win === k ? 'bg-sunken font-semibold text-fg' : 'text-fg-3'}`}>{label}</button>
@@ -37,8 +48,14 @@ export function FunnelLive({ initial }: { initial: FunnelData }) {
           <span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" /><span className="relative inline-flex size-2.5 rounded-full bg-success" /></span>
           <b className="tabular-nums">{data.liveNow}</b> <span className="text-fg-3">jugando ahora</span>
         </div>
-        <span className="ml-auto text-xs text-fg-3">{pending ? 'Actualizando…' : `Actualizado ${hhmmss(data.at)}`}{data.drop ? ` · ${data.drop.name}` : ''}</span>
+        <span className="ml-auto text-xs text-fg-3">{pending ? 'Actualizando…' : `Actualizado ${hhmmss(data.at)}`}</span>
       </div>
+      {data.drop && (
+        <p className="-mt-2 text-xs text-fg-3">
+          Gente nueva que llegó entre el {dayTime(data.range.from)} y {data.range.to ? `el ${dayTime(data.range.to)}` : 'ahora'}, mientras {data.drop.name} estaba en juego.
+          {' '}Los nodos que ya estaban en la base (WhatsApp) no entran en esta cuenta.
+        </p>
+      )}
 
       {data.error && <p className="rounded-md border border-border bg-sunken px-3 py-2 text-sm text-warning">No pude leer los datos: {data.error}</p>}
       {!data.error && data.channels.length === 0 && <Card><p className="px-4 py-8 text-center text-sm text-fg-3">Todavía no entró nadie nuevo en esta ventana.</p></Card>}
