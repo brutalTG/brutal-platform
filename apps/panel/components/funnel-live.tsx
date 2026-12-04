@@ -60,6 +60,13 @@ export function FunnelLive({ initial }: { initial: FunnelData }) {
       {data.error && <p className="rounded-md border border-border bg-sunken px-3 py-2 text-sm text-warning">No pude leer los datos: {data.error}</p>}
       {!data.error && data.channels.length === 0 && <Card><p className="px-4 py-8 text-center text-sm text-fg-3">Todavía no entró nadie nuevo en esta ventana.</p></Card>}
 
+      {data.base && data.base.steps.some((x) => x.n > 0) && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold text-fg-2">Base de WhatsApp que vuelve</h2>
+          <p className="-mt-1 text-xs text-fg-3">Nodos que ya existían antes de este experimento. No cuentan en los embudos de gente nueva.</p>
+          <Channels list={[data.base]} />
+        </section>
+      )}
       {(['ads', 'organic'] as const).map((k) => {
         const list = data.channels.filter((c) => c.kind === k);
         if (!list.length) return null;

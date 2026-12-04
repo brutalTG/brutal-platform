@@ -29,6 +29,8 @@ export type FunnelData = {
   onboardingDrop: { step: string; label: string; reached: number; leftHere: number }[];
   /** Carta por carta: cuántos llegaron y cuántos se fueron ahí (sin actividad hace más de 10 minutos). */
   cards: { position: number; label: string; reached: number; leftHere: number }[];
+  /** La base de WhatsApp que vuelve: nodos que ya existían antes del experimento (no son gente nueva). */
+  base: FunnelChannel | null;
   liveNow: number;
   error?: string;
 };
@@ -64,6 +66,38 @@ function rangeOf(w: FunnelWindow): { since: string; until: string | null } {
 const maxIso = (a: string, b: string | null) => (b && b > a ? b : a);
 const minIso = (a: string | null, b: string | null) => (!a ? b : !b ? a : a < b ? a : b);
 
+/**
+ * Base de WhatsApp: los que ya eran nodos antes de que se publicara el experimento (jugaron Drops anteriores),
+ * con teléfono real. Cuenta quiénes le escribieron al bot en la ventana (por ejemplo, tocando "Quiero jugar" en un
+ * envío de WATI), quiénes pidieron jugar y quiénes empezaron y terminaron este Drop.
+ */
+async function baseChannel(drop: { id: string; published_at: string }, since: string, until: string | null): Promise<FunnelChannel> {
+  let qm = from('messaging', 'messages').select('node_id, body').eq('direction', 'in').gte('created_at', since).not('node_id', 'is', null);
+  if (until) qm = qm.lt('created_at', until);
+  const msgs = ((await qm.limit(5000)).data ?? []) as { node_id: string; body: string | null }[];
+  let qs = from('drops', 'sessions').select('pseudonym_id, status, started_at').eq('drop_id', drop.id).gte('started_at', since);
+  if (until) qs = qs.lt('started_at', until);
+  const sess = ((await qs.limit(5000)).data ?? []) as { pseudonym_id: string; status: string }[];
+  const ps = await chunked([...new Set(sess.map((x) => x.pseudonym_id))], 200, async (part) => ((await from('core', 'node_pseudonyms').select('node_id, pseudonym_id').in('pseudonym_id', part)).data ?? []) as any[]);
+  const nodeOfPs = new Map(ps.map((x) => [x.pseudonym_id, x.node_id as string]));
+  const ids = [...new Set([...msgs.map((m) => m.node_id), ...ps.map((x) => x.node_id as string)])];
+  const nodes = await chunked(ids, 200, async (part) => ((await from('core', 'nodes').select('id, created_at, phone_e164').in('id', part)).data ?? []) as any[]);
+  const old = new Set(nodes.filter((n) => n.created_at < drop.published_at && !String(n.phone_e164 ?? '').startsWith('+999')).map((n) => n.id as string));
+  const wrote = new Set(msgs.filter((m) => old.has(m.node_id)).map((m) => m.node_id));
+  const asked = new Set(msgs.filter((m) => old.has(m.node_id) && /jugar|drop/i.test(m.body ?? '')).map((m) => m.node_id));
+  const started = new Set<string>(), done = new Set<string>();
+  for (const x of sess) { const n = nodeOfPs.get(x.pseudonym_id); if (!n || !old.has(n)) continue; started.add(n); if (x.status === 'completed') done.add(n); }
+  return {
+    channel: 'base', label: 'Base de WhatsApp (ya eran nodos)', kind: 'organic', liveNow: 0,
+    steps: [
+      { key: 'in', label: 'Le escribieron al bot', n: wrote.size },
+      { key: 'ask', label: 'Pidieron jugar ("Quiero jugar")', n: asked.size },
+      { key: 'start', label: 'Empezaron el Drop', n: started.size },
+      { key: 'done', label: 'Terminaron el Drop', n: done.size },
+    ],
+  };
+}
+
 async function chunked<T>(ids: string[], size: number, fn: (part: string[]) => Promise<T[]>) {
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += size) out.push(...(await fn(ids.slice(i, i + size))));
@@ -78,7 +112,7 @@ async function chunked<T>(ids: string[], size: number, fn: (part: string[]) => P
 export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | null): Promise<FunnelData> {
   const at = new Date().toISOString();
   const r0 = rangeOf(win);
-  const empty: FunnelData = { at, window: win, drop: null, drops: [], range: { from: r0.since, to: r0.until }, channels: [], onboardingDrop: [], cards: [], liveNow: 0 };
+  const empty: FunnelData = { at, window: win, drop: null, drops: [], range: { from: r0.since, to: r0.until }, channels: [], onboardingDrop: [], cards: [], liveNow: 0, base: null };
   try {
     const { data: dropRows } = await from('drops', 'drops').select('id, slug, name, status, published_at, closes_at, config')
       .in('status', ['live', 'closed']).not('published_at', 'is', null).order('published_at', { ascending: false }).limit(12);
@@ -92,6 +126,7 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
     const dropInfo = drop ? { slug: drop.slug, name: drop.name, from: drop.published_at, to: drop.status === 'live' ? null : drop.closes_at } : null;
     Object.assign(empty, { drop: dropInfo, drops, range: { from: since, to: until } });
     if (until && until <= since) return empty;
+    if (drop?.published_at) empty.base = await baseChannel(drop as { id: string; published_at: string }, since, until).catch(() => null);
 
     let q = from('core', 'nodes')
       .select('id, acquisition_channel, nickname, created_at, birth_date, gender, province').gte('created_at', since).not('acquisition_channel', 'like', 'grupo:%')
