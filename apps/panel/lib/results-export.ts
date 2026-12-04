@@ -2,7 +2,7 @@
 // Las dos salen del mismo armado (exportResults), con las mismas cuentas que se ven en el panel.
 // Sin base de datos: se prueba solo (results-export.test.ts).
 
-import { ageBand, answersOf, baseStimulus, signalPairs, summarize, usable, type Block, type Cut, type Facts, type Obs, type Options, type StimulusMeta } from './results.ts';
+import { ageBand, dropsBand, answersOf, baseStimulus, signalPairs, summarize, usable, type Block, type Cut, type Facts, type Obs, type Options, type StimulusMeta } from './results.ts';
 import { KIND } from './question-kinds.ts';
 import { doubtIndex, latencySamples, READ_BASE_MS, READ_PER_WORD_MS, DUDA, REFLEJO, type DoubtStat } from './latency.ts';
 
@@ -17,6 +17,7 @@ const CUT_NAMES: { cut: Exclude<Cut, 'none' | 'menor'>; name: string }[] = [
   { cut: 'edad', name: 'edad' },
   { cut: 'genero', name: 'genero' },
   { cut: 'zona', name: 'zona' },
+  { cut: 'drops', name: 'drops_jugados' },
 ];
 
 const kindOf = (b: Block) => KIND[b.format ?? ''] || KIND[b.kind] || b.format || b.kind;
@@ -88,6 +89,7 @@ export function exportResults(x: { obs: Obs[]; facts: Map<string, Facts>; meta: 
       por_edad: tally((f) => ageBand(f?.age ?? null)),
       por_genero: tally((f) => f?.gender || 'Sin dato'),
       por_zona: tally((f) => f?.province || 'Sin dato'),
+      por_drops_jugados: tally((f) => dropsBand(f?.drops)),
     },
     preguntas: blocks.map((b, i) => ({
       numero: i + 1,
