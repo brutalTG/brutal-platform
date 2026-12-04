@@ -67,10 +67,19 @@ export async function loadInstrument(app: string, id: string) {
     const nodeIds = (ps ?? []).map((p: any) => p.node_id);
     const { data: nf } = nodeIds.length ? await from('core', 'node_facts').select('id, age, is_minor, gender, province, status').in('id', nodeIds) : { data: [] };
     const byNode = new Map((nf ?? []).map((n: any) => [n.id, n]));
+    // Cuántos Drops distintos terminó cada nodo (con todos sus seudónimos, no solo el de esta partida).
+    const { data: allPs } = nodeIds.length ? await from('core', 'node_pseudonyms').select('pseudonym_id, node_id').in('node_id', nodeIds) : { data: [] };
+    const nodeOfPs = new Map((allPs ?? []).map((x: any) => [x.pseudonym_id, x.node_id]));
+    const done = new Map<string, Set<string>>();
+    const psList = [...nodeOfPs.keys()];
+    for (let j = 0; j < psList.length; j += 300) {
+      const { data: ss } = await from('drops', 'sessions').select('pseudonym_id, drop_id').eq('status', 'completed').in('pseudonym_id', psList.slice(j, j + 300));
+      for (const s of (ss ?? []) as any[]) { const nid = nodeOfPs.get(s.pseudonym_id); if (!nid) continue; if (!done.has(nid)) done.set(nid, new Set()); done.get(nid)!.add(s.drop_id); }
+    }
     for (const p of ps ?? []) {
       const n: any = byNode.get((p as any).node_id);
       if (!n) continue;
-      facts.set((p as any).pseudonym_id, { age: n.age, is_minor: Boolean(n.is_minor), gender: n.gender, province: n.province, status: probe?.id === n.id ? 'archived' : n.status });
+      facts.set((p as any).pseudonym_id, { age: n.age, is_minor: Boolean(n.is_minor), gender: n.gender, province: n.province, status: probe?.id === n.id ? 'archived' : n.status, drops: done.get(n.id)?.size ?? 0 });
     }
   }
 
