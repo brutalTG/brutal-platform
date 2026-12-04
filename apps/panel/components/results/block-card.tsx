@@ -139,7 +139,9 @@ function RankingByGroup({ v, groups }: { v: Extract<View, { type: 'ranking' }>; 
 }
 
 function Split({ v }: { v: Extract<View, { type: 'split' }> }) {
-  const items = [...v.items].sort((a, b) => b.aPct - a.aPct);
+  // Si cada ítem tiene sus propias opciones (dilemas), ordenar por porcentaje no dice nada: se deja el orden del Drop.
+  const same = new Set(v.items.map((x) => x.a)).size === 1;
+  const items = same ? [...v.items].sort((a, b) => b.aPct - a.aPct) : v.items;
   return (
     <div>
       <ul className="flex flex-col gap-3">
@@ -150,10 +152,11 @@ function Split({ v }: { v: Extract<View, { type: 'split' }> }) {
               <div className="flex items-center whitespace-nowrap bg-fg-2 px-2 text-bg" style={{ width: `${it.aPct}%` }}>{it.aPct >= 18 ? `${it.a} ${fmt.pct(it.aPct)}` : ''}</div>
               <div className="flex flex-1 items-center justify-end whitespace-nowrap px-2 text-fg-2">{100 - it.aPct >= 18 ? `${fmt.pct(Math.round((100 - it.aPct) * 10) / 10)} ${it.b}` : ''}</div>
             </div>
+            {it.others?.length ? <div className="mt-1 text-xs text-fg-3">No eligieron: {it.others.map((o) => `${o.label} ${fmt.n(o.n)}`).join(' · ')}</div> : null}
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-fg-3">Ordenado de más a menos {v.items[0] ? `“${v.items[0].a}”` : 'primera opción'}. El tiempo es la mediana de lo que tardaron en ese ítem.</p>
+      <p className="mt-2 text-xs text-fg-3">{new Set(v.items.map((x) => x.a)).size === 1 ? `Ordenado de más a menos “${v.items[0].a}”. ` : ''}El número y los porcentajes son de los que eligieron una de las dos opciones. El tiempo es la mediana de lo que tardaron en ese ítem.</p>
     </div>
   );
 }
@@ -195,13 +198,14 @@ function Scale({ v, groups }: { v: Extract<View, { type: 'scale' }>; groups: G }
       </div>
       <div className="flex h-28 items-end gap-1">
         {v.buckets.map((b) => (
-          <div key={b.from} className="flex h-full flex-1 flex-col justify-end" title={`${b.from}–${b.to}: ${b.n} (${b.pct}%)`}>
+          <div key={b.from} className="flex h-full flex-1 flex-col justify-end" title={`${b.label ? `${b.from} · ${b.label}` : `${b.from}–${b.to}`}: ${b.n} (${b.pct}%)`}>
             <span className="tabular mb-0.5 text-center text-[10px] text-fg-3">{b.pct > 0 ? `${Math.round(b.pct)}%` : ''}</span>
             <div className="rounded-t bg-fg-2" style={{ height: `${(b.pct / top) * 80}%`, minHeight: b.n ? 2 : 0 }} />
           </div>
         ))}
       </div>
       <div className="mt-1 flex gap-1 text-[10px] text-fg-3">{v.buckets.map((b) => <span key={b.from} className="tabular flex-1 text-center">{b.from}</span>)}</div>
+      {v.buckets.some((b) => b.label) && <ol className="mt-2 flex flex-col gap-0.5 text-xs text-fg-2">{v.buckets.filter((b) => b.label).map((b) => <li key={b.from}><b className="tabular">{b.from}</b> · {b.label} <span className="text-fg-3">· {fmt.pct(b.pct)}</span></li>)}</ol>}
       {(v.labelLeft || v.labelRight) && <div className="mt-1 flex justify-between text-xs text-fg-3"><span>{v.min} = {v.labelLeft}</span><span>{v.max} = {v.labelRight}</span></div>}
       {groups.length > 0 && (
         <table className="mt-4 w-full text-sm">

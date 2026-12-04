@@ -137,11 +137,13 @@ export type Block = {
 };
 
 export type RankItem = { label: string; avgPos: number; firstPct: number; lastPct: number; byGroup: Record<string, number> };
-export type SplitItem = { label: string; a: string; b: string; n: number; aPct: number; medianMs: number | null; byGroup: Record<string, { n: number; aPct: number }> };
+export type SplitItem = { label: string; a: string; b: string; n: number; aPct: number; medianMs: number | null; byGroup: Record<string, { n: number; aPct: number }>;
+  /** Los que vieron el ítem y no eligieron ninguna de las dos (pasaron, se les fue el tiempo). No cuentan en n ni en el porcentaje. */
+  others?: { label: string; n: number }[] };
 export type View =
   | { type: 'ranking'; size: number; items: RankItem[] }
   | { type: 'split'; labelA: string | null; labelB: string | null; items: SplitItem[] }
-  | { type: 'scale'; min: number; max: number; labelLeft: string | null; labelRight: string | null; buckets: { from: number; to: number; n: number; pct: number }[];
+  | { type: 'scale'; min: number; max: number; labelLeft: string | null; labelRight: string | null; buckets: { from: number; to: number; n: number; pct: number; label?: string }[];
       mean: number; median: number; p25: number; p75: number; byGroup: Record<string, { n: number; mean: number; median: number }> }
   | { type: 'market'; ref: string | null; rows: { label: string; predictedPct: number; realPct: number | null }[]; realMajority: string | null; hitPct: number | null; realN: number };
 
@@ -194,8 +196,11 @@ function splitView(entries: { o: Obs; group: string }[], m?: StimulusMeta): View
   for (let i = 0; i < count; i++) {
     const [oa, ob] = (m?.itemOptions?.[i] ?? ['A', 'B']).map(clean);
     const sideOf = (c: string) => (c === 'A' || c === oa ? 'A' : c === 'B' || c === ob ? 'B' : null);
-    const got = lists.map((x) => ({ side: x.choices[i] != null ? sideOf(x.choices[i]) : null, ms: x.lat?.[i], group: x.group })).filter((x) => x.side);
+    const seen = lists.map((x) => ({ raw: x.choices[i] ?? '', side: x.choices[i] != null ? sideOf(x.choices[i]) : null, ms: x.lat?.[i], group: x.group }));
+    const got = seen.filter((x) => x.side);
     if (!got.length) continue;
+    const rest = new Map<string, number>();
+    for (const x of seen) if (!x.side && x.raw && x.raw !== '—') rest.set(x.raw, (rest.get(x.raw) ?? 0) + 1);
     const byGroup: SplitItem['byGroup'] = {};
     for (const x of got) { const g = (byGroup[x.group] ??= { n: 0, aPct: 0 }); g.n++; if (x.side === 'A') g.aPct++; }
     for (const g of Object.values(byGroup)) g.aPct = pct(g.aPct, g.n);
@@ -204,6 +209,7 @@ function splitView(entries: { o: Obs; group: string }[], m?: StimulusMeta): View
       a: letterLabel('A', i, m), b: letterLabel('B', i, m),
       n: got.length, aPct: pct(got.filter((x) => x.side === 'A').length, got.length),
       medianMs: median(got.map((x) => x.ms).filter((x): x is number => typeof x === 'number')), byGroup,
+      ...(rest.size ? { others: [...rest.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n) } : {}),
     });
   }
   return { type: 'split', labelA: m?.labelA ?? null, labelB: m?.labelB ?? null, items };
@@ -213,9 +219,16 @@ function splitView(entries: { o: Obs; group: string }[], m?: StimulusMeta): View
 function scaleView(entries: { o: Obs; group: string }[], m?: StimulusMeta): View | undefined {
   const vals = entries.map((e) => ({ v: Number(e.o.value_number ?? e.o.value?.value), g: e.group })).filter((x) => Number.isFinite(x.v));
   if (!vals.length) return undefined;
-  const min = m?.min ?? 0, max = m?.max ?? 100, step = Math.max(1, (max - min) / 10);
-  const buckets = Array.from({ length: 10 }, (_, i) => ({ from: Math.round(min + i * step), to: Math.round(min + (i + 1) * step), n: 0, pct: 0 }));
-  for (const x of vals) buckets[Math.min(9, Math.max(0, Math.floor((x.v - min) / step)))].n++;
+  const min = m?.min ?? 0, max = m?.max ?? 100;
+  // Escala corta (una escalera de 0 a 4): un tramo por escalón, con su texto si la respuesta lo guarda.
+  const steps = Number.isInteger(min) && Number.isInteger(max) && max - min < 10 && vals.every((x) => Number.isInteger(x.v));
+  const count = steps ? max - min + 1 : 10, step = steps ? 1 : Math.max(1, (max - min) / 10);
+  const stepLabel = new Map<number, string>();
+  if (steps) for (const e of entries) { const t = e.o.value?.escalon; if (typeof t === 'string' && t.trim()) stepLabel.set(Number(e.o.value_number ?? e.o.value?.value), t.trim()); }
+  const buckets: { from: number; to: number; n: number; pct: number; label?: string }[] = Array.from({ length: count }, (_, i) => ({
+    from: Math.round(min + i * step), to: steps ? min + i : Math.round(min + (i + 1) * step), n: 0, pct: 0, ...(stepLabel.has(min + i) ? { label: stepLabel.get(min + i) } : {}),
+  }));
+  for (const x of vals) buckets[Math.min(count - 1, Math.max(0, Math.floor((x.v - min) / step)))].n++;
   for (const b of buckets) b.pct = pct(b.n, vals.length);
   const sorted = vals.map((x) => x.v).sort((a, b) => a - b);
   const byGroup: Record<string, number[]> = {};
@@ -396,7 +409,7 @@ export function toCsv(obs: Obs[], facts: Map<string, Facts>, meta: Map<string, S
   const lines = [head.join(',')];
   for (const o of obs) {
     const f = facts.get(o.pseudonym_id);
-    if (!usable(o, f, { ...opt, includeTrapFailed: true })) continue;
+    if (o.context?.derived || !usable(o, f, { ...opt, includeTrapFailed: true })) continue;
     const m = meta.get(o.stimulus_id ?? '') ?? meta.get(baseStimulus(o.stimulus_id));
     const prompt = o.stimulus?.prompt ?? o.stimulus?.text ?? m?.label ?? '';
     for (const { item, a } of answersOf(o, m)) {
