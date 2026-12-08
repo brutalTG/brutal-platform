@@ -32,11 +32,12 @@ function resultOf(b: Block, dx: DoubtIdx) {
     return {
       item: i.label, opcion_a: i.a, pct_a: i.aPct, opcion_b: i.b, pct_b: Math.round((100 - i.aPct) * 10) / 10, n: i.n, segundos_crudos_mediana: secs(i.medianMs),
       ...(da ? { duda_a: da.duda_mediana, lectura_a: da.lectura } : {}), ...(db ? { duda_b: db.duda_mediana, lectura_b: db.lectura } : {}),
+      ...(i.others?.length ? { no_eligieron: i.others.map((o) => ({ respuesta: o.label, n: o.n, pct_de_los_que_lo_vieron: pct(o.n, i.n + i.others!.reduce((a, x) => a + x.n, 0)) })) } : {}),
     };
   }) };
   if (v?.type === 'scale') return {
     tipo_resultado: 'escala', minimo: v.min, maximo: v.max, etiqueta_minimo: v.labelLeft, etiqueta_maximo: v.labelRight,
-    promedio: v.mean, mediana: v.median, percentil_25: v.p25, percentil_75: v.p75, tramos: v.buckets.map((x) => ({ desde: x.from, hasta: x.to, pct: x.pct, n: x.n })),
+    promedio: v.mean, mediana: v.median, percentil_25: v.p25, percentil_75: v.p75, tramos: v.buckets.map((x) => ({ desde: x.from, hasta: x.to, ...(x.label ? { texto: x.label } : {}), pct: x.pct, n: x.n })),
   };
   if (v?.type === 'market') return {
     tipo_resultado: 'prediccion', carta_original: v.ref, la_mayoria_eligio: v.realMajority, pct_que_acerto: v.hitPct,
@@ -72,7 +73,7 @@ export function exportResults(x: { obs: Obs[]; facts: Map<string, Facts>; meta: 
   };
   return {
     archivo: 'BRUTAL · resultados',
-    como_leerlo: 'Cada pregunta trae su resultado según el tipo: elección (porcentaje por respuesta), ranking (posición promedio: 1 = arriba), ráfaga (por ítem, % de cada opción), escala (promedio, mediana y tramos) o predicción (lo que creen que eligió la mayoría vs. lo que eligió de verdad). "cortes" muestra cada grupo con 5 o más personas; con pocos casos es solo una pista. Las pruebas y las respuestas automáticas no cuentan. El tiempo crudo (segundos_crudos_mediana) NO se lee: incluye el tiempo de leer, y una opción larga siempre tarda más. Para leer el tiempo usar "duda" (ver "latencia").',
+    como_leerlo: 'Cada pregunta trae su resultado según el tipo: elección (porcentaje por respuesta), ranking (posición promedio: 1 = arriba), ráfaga (por ítem, % de cada opción), escala (promedio, mediana y tramos) o predicción (lo que creen que eligió la mayoría vs. lo que eligió de verdad). "cortes" muestra cada grupo con 5 o más personas; con pocos casos es solo una pista. Las pruebas y las respuestas automáticas no cuentan. El tiempo crudo (segundos_crudos_mediana) NO se lee: incluye el tiempo de leer, y una opción larga siempre tarda más. Para leer el tiempo usar "duda" (ver "latencia"). En las ráfagas, "n" y los porcentajes son de los que eligieron una de las dos opciones; los que pasaron o no llegaron a tiempo están en "no_eligieron" (si son muchos, ese ítem se lee con cuidado). Una pregunta con "Invitado: …" en el título es la misma pregunta, solo con las personas a las que les tocó ese invitado.',
     latencia: {
       formula: `tiempo esperado = ritmo de la persona × (${READ_BASE_MS / 1000} s + ${READ_PER_WORD_MS / 1000} s × palabras leídas hasta la opción elegida); duda = tiempo real ÷ tiempo esperado`,
       como_leer: `duda > ${DUDA} = dudó (tardó más de lo que pedía leer); duda < ${REFLEJO} = reflejo (contestó antes de terminar de leer); en el medio, normal. Es la mediana de las personas que eligieron esa respuesta. El ritmo de cada persona es la mediana de todas sus respuestas, así un lento no parece dudar en todo. Con pocas respuestas es una pista, no una medición. Las escalas llevan solo la duda de la pregunta entera. Los rankings no llevan duda (ordenar es arrastrar, no leer). En las ráfagas cada ítem se compara con lo que tarda un ítem de ráfaga, no con una carta.`,
@@ -118,12 +119,12 @@ export function excelSheets(d: ExportData, raw: { obs: Obs[]; facts: Map<string,
       resumen.push(['Opción', 'Posición promedio (1 = arriba)', '% primero', '% último']);
       for (const o of q.opciones) resumen.push([o.opcion, o.posicion_promedio, o.pct_primero, o.pct_ultimo]);
     } else if (q.tipo_resultado === 'rafaga') {
-      resumen.push(['Ítem', 'Opción A', '% A', 'Opción B', '% B', 'n', 'Duda A', 'Duda B']);
-      for (const o of q.items) resumen.push([o.item, o.opcion_a, o.pct_a, o.opcion_b, o.pct_b, o.n, o.duda_a ?? null, o.duda_b ?? null]);
+      resumen.push(['Ítem', 'Opción A', '% A', 'Opción B', '% B', 'n', 'Duda A', 'Duda B', 'No eligieron']);
+      for (const o of q.items) resumen.push([o.item, o.opcion_a, o.pct_a, o.opcion_b, o.pct_b, o.n, o.duda_a ?? null, o.duda_b ?? null, (o.no_eligieron ?? []).map((x: any) => `${x.respuesta}: ${x.n}`).join(' · ')]);
     } else if (q.tipo_resultado === 'escala') {
       resumen.push(['Promedio', q.promedio, 'Mediana', q.mediana, 'Mitad del medio', `${q.percentil_25} a ${q.percentil_75}`]);
       resumen.push(['Tramo', '%', 'n']);
-      for (const t of q.tramos) resumen.push([`${t.desde}–${t.hasta}`, t.pct, t.n]);
+      for (const t of q.tramos) resumen.push([t.texto ? `${t.desde} · ${t.texto}` : `${t.desde}–${t.hasta}`, t.pct, t.n]);
     } else if (q.tipo_resultado === 'prediccion') {
       if (q.la_mayoria_eligio) resumen.push(['La mayoría eligió', q.la_mayoria_eligio, '% que acertó', q.pct_que_acerto]);
       resumen.push(['Opción', '% creen que eligió la mayoría', '% eligió de verdad']);
@@ -169,7 +170,7 @@ export function excelSheets(d: ExportData, raw: { obs: Obs[]; facts: Map<string,
   const respuestas: Cell[][] = [['Seudónimo', 'Edad', 'Franja', 'Género', 'Provincia', 'Pregunta', 'Ítem', 'Respuesta', 'Segundos', 'Calidad', 'Fecha']];
   for (const o of raw.obs) {
     const f = raw.facts.get(o.pseudonym_id);
-    if (!usable(o, f, { ...raw.opt, cut: 'none', includeTrapFailed: true })) continue;
+    if (o.context?.derived || !usable(o, f, { ...raw.opt, cut: 'none', includeTrapFailed: true })) continue;
     const m = raw.meta.get(o.stimulus_id ?? '') ?? raw.meta.get(baseStimulus(o.stimulus_id));
     const prompt = o.stimulus?.prompt ?? o.stimulus?.text ?? m?.label ?? '';
     for (const { item, a } of answersOf(o, m)) {

@@ -48,6 +48,8 @@ export function latencySamples(obs: Obs[], facts: Map<string, Facts>, meta: Map<
   const out: LatencySample[] = [];
   for (const o of obs) {
     if (!usable(o, facts.get(o.pseudonym_id), { ...opt, cut: 'none' })) continue;
+    // Las copias por invitado repiten una respuesta, y el que salió de la pantalla no estaba leyendo: no dan tiempo.
+    if (o.context?.derived || o.value?.perdioFoco) continue;
     if (SKIP_KINDS.has(o.kind) || o.value?.timed_out || 'committed' in (o.value ?? {}) || 'stated' in (o.value ?? {})) continue;
     const key = o.stimulus_id ?? 'sin-id';
     const m = meta.get(key) ?? meta.get(baseStimulus(key));

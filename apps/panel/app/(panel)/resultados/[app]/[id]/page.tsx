@@ -28,7 +28,7 @@ export default async function InstrumentResults({ params, searchParams }: { para
   const blocks = summarize(obs, facts, meta, { ...opt, groupRafaga: true });
   const reports = await listReportsFor(app, id);
   const pairs = signalPairs(obs, facts, meta, opt);
-  const counted = obs.filter((o) => !o.context?.test && (opt.includeArchived || facts.get(o.pseudonym_id)?.status !== 'archived'));
+  const counted = obs.filter((o) => !o.context?.test && !o.context?.derived && (opt.includeArchived || facts.get(o.pseudonym_id)?.status !== 'archived'));
   const nodes = new Set(counted.map((o) => o.pseudonym_id)).size;
   const minors = [...new Set(counted.map((o) => o.pseudonym_id))].filter((p) => facts.get(p)?.is_minor).length;
   const traps = counted.filter((o) => o.quality === 'trap_failed').length;

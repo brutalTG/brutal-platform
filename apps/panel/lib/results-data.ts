@@ -1,6 +1,7 @@
 import 'server-only';
 import { from } from '@/lib/db';
 import type { Facts, Obs, StimulusMeta } from '@/lib/results';
+import { expandScenes } from '@/lib/scenes';
 
 export const PREVIEW_PHONE = '+5490000000001';
 
@@ -122,5 +123,7 @@ export async function loadInstrument(app: string, id: string) {
     const { data: s } = await from('signal', 'studies').select('id, slug, name, thesis, question, decision_rule').eq('id', studyId).maybeSingle();
     study = (s as any) ?? null;
   }
-  return { obs, facts, meta, name, study };
+  // Las escenas con varios ítems se pasan a la forma de siempre (ráfaga o elegir) antes de contar.
+  const scenes = expandScenes(obs, meta);
+  return { obs: scenes.obs, facts, meta: scenes.meta, name, study };
 }
