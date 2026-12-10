@@ -27,19 +27,18 @@ export const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "Premios y fecha del sorteo",
     body: [
-      "El premio y la fecha del sorteo son los que se muestran en la pantalla final de cada Drop.",
-      "Sorteo del 10 de diciembre de 2026: 3 ganadores. Cada uno gana un pase diario (entrada para un día, a elección del ganador) para Lollapalooza Argentina 2027, que se hace el 12, 13 y 14 de marzo de 2027 en el Hipódromo de San Isidro.",
-      "El premio es solo la entrada. No incluye traslados, alojamiento ni ningún otro gasto.",
-      "BRUTAL compra la entrada con los datos del ganador y se la envía por mail o WhatsApp.",
+      "El premio, la cantidad de ganadores y la fecha del sorteo son los que se muestran en la placa y en la pantalla final de cada Drop.",
+      "El premio es solo lo que se indica. No incluye traslados, alojamiento ni ningún otro gasto.",
+      "Si el premio es una entrada a un evento, BRUTAL la compra con los datos del ganador y se la envía por mail o WhatsApp.",
       "El premio no se puede cambiar por dinero ni por otro premio.",
     ],
   },
   {
     title: "Ganadores",
     body: [
-      "El sorteo se hace entre todas las chances acumuladas hasta la fecha del sorteo, con una plataforma externa de sorteos que publica un link público con el resultado.",
+      "El sorteo se hace entre todas las chances acumuladas hasta la fecha del sorteo, con una plataforma externa de sorteos. El resultado se comunica en las redes de BRUTAL.",
       "Cada chance es una participación: quien tiene más chances aparece más veces en la lista. En la lista cada participante figura con su apodo y su código (el que aparece al final de su link para invitar), sin teléfonos ni otros datos.",
-      "Se sortean 3 ganadores y 5 suplentes, en ese orden. Cada persona puede ganar un solo premio: si sale de nuevo alguien que ya salió, se toma el siguiente.",
+      "Además de los ganadores se sortean 5 suplentes, en orden. Cada persona puede ganar un solo premio por sorteo: si sale de nuevo alguien que ya salió, se toma el siguiente.",
       "No participan las personas del equipo de BRUTAL.",
       "Avisamos a quien gane por el mismo número de WhatsApp con el que reclamó los tickets. Tiene 3 días corridos para responder. Si no responde, o no cumple las condiciones, el premio pasa al primer suplente disponible, y así en orden.",
       "Quien gane puede tener que mostrar un documento para confirmar su edad e identidad.",
@@ -83,7 +82,7 @@ export default function BasesPage() {
       <div className="mx-auto w-full max-w-[560px]">
         <p className="mb-8 font-['Silkscreen'] text-[11px] tracking-widest text-white/40">BRUTAL////////////////</p>
         <h1 className="mb-2 font-['Silkscreen'] text-[26px] leading-tight">BASES Y CONDICIONES</h1>
-        <p className="mb-10 font-['Fira_Code'] text-[12px] text-white/50">Versión del 10 de diciembre de 2026</p>
+        <p className="mb-10 font-['Fira_Code'] text-[12px] text-white/50">Versión vigente desde el 10 de diciembre de 2026</p>
         <BasesContent />
       </div>
     </div>
