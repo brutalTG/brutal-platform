@@ -101,3 +101,39 @@ export async function sendText(
     return { ok: false, errorCode: 'network_error', errorMessage: e instanceof Error ? e.message.slice(0, 300) : 'error de red' };
   }
 }
+
+/**
+ * Una imagen (o cualquier archivo) dentro de la conversación abierta: WATI `sendSessionFile`.
+ * Solo llega si la persona escribió en las últimas 24 horas (al reclamar, acaba de escribir).
+ */
+export async function sendFile(
+  cfg: { mode: 'mock' | 'wati' | 'disabled'; endpoint: string; token: string; channel: string },
+  to: string,
+  file: { bytes: Uint8Array; name: string; type: string },
+  caption: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SendResult> {
+  if (cfg.mode === 'disabled') return { ok: false, errorCode: 'disabled', errorMessage: 'WhatsApp apagado' };
+  if (cfg.mode === 'mock') return { ok: true, providerMessageId: `mock-${crypto.randomUUID()}` };
+  try {
+    const url = new URL(`${cfg.endpoint}/api/v1/sendSessionFile/${encodeURIComponent(to.replace(/\D/g, ''))}`);
+    if (caption) url.searchParams.set('caption', caption);
+    if (cfg.channel) url.searchParams.set('channelPhoneNumber', cfg.channel);
+    const form = new FormData();
+    form.append('file', new Blob([file.bytes as BlobPart], { type: file.type }), file.name);
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.token.replace(/^Bearer\s+/i, '')}` },
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok || data?.result === false || data?.ok === false) {
+      return { ok: false, errorCode: String(data?.errorCode ?? res.status), errorMessage: String(data?.info ?? data?.message ?? 'WATI no aceptó el archivo').slice(0, 500) };
+    }
+    const id = data?.message?.whatsappMessageId ?? data?.message?.id ?? data?.localMessageId ?? data?.id ?? `wati-${crypto.randomUUID()}`;
+    return { ok: true, providerMessageId: String(id) };
+  } catch (e) {
+    return { ok: false, errorCode: 'network_error', errorMessage: e instanceof Error ? e.message.slice(0, 300) : 'error de red' };
+  }
+}

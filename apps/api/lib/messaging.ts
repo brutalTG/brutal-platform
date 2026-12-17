@@ -2,8 +2,9 @@ import 'server-only';
 import { env } from './env';
 import { from, must } from './db';
 import { newCode, sha256 } from './crypto';
-import { command, inboundGate, render, sendText, type Inbound } from './whatsapp';
-import { claimWebTickets, createDropsLink, livePrize } from './drops';
+import { command, inboundGate, render, sendFile, sendText, type Inbound } from './whatsapp';
+import { drop04Caption, type Drop04Profile } from './drop04';
+import { claimWebTickets, createDropsLink, liveProfileFor, livePrize } from './drops';
 import { selectAudience, type Audience, type Candidate } from './launch-rules';
 import { isGuestPhone, parseClaimCode, pitchText, referralText, shareText, webClaimText, whatsappChannel } from './drops-game';
 
@@ -53,6 +54,28 @@ export async function sendToContact(contact: { id: string; phone: string; nodeId
   });
   if (result.ok) await from('messaging', 'contacts').update({ last_outbound_at: now }).eq('id', contact.id);
   return result;
+}
+
+/**
+ * El personaje del Drop como imagen, dentro de la conversación que acaba de abrir al reclamar.
+ * Si la imagen no sale, el reclamo sigue igual: solo queda el registro del error.
+ */
+export async function sendProfileImage(contact: { id: string; phone: string; nodeId: string | null }, profile: Drop04Profile, nickname: string | null) {
+  const caption = drop04Caption(profile);
+  const now = new Date().toISOString();
+  const log = (status: 'sent' | 'failed' | 'queued', r?: { ok: boolean; providerMessageId?: string; errorCode?: string; errorMessage?: string }) =>
+    from('messaging', 'messages').insert({
+      contact_id: contact.id, node_id: contact.nodeId, direction: 'out', purpose: 'web_claim_profile', status,
+      provider_message_id: r?.ok ? r.providerMessageId : null, sent_at: status === 'sent' ? now : null, failed_at: status === 'failed' ? now : null,
+      error_code: r && !r.ok ? r.errorCode : null, error_message: r && !r.ok ? r.errorMessage : null,
+      body: `[imagen: ${profile.name}] ${caption}`, idempotency_key: `out:${crypto.randomUUID()}`,
+    });
+  if (cfg().mode === 'disabled') { await log('queued'); return { ok: false as const, queued: true as const }; }
+  const { drop04Png } = await import('./drop04-image');
+  const bytes = await drop04Png(profile, nickname);
+  const r = await sendFile(cfg(), contact.phone, { bytes, name: 'brutal-drop04.png', type: 'image/png' }, caption);
+  await log(r.ok ? 'sent' : 'failed', r);
+  return r;
 }
 
 /** Al cobrar un Drop: lo ganado y el link al perfil, por WhatsApp. Solo si el contacto no se dio de baja. */
@@ -152,6 +175,10 @@ export async function handleInbound(m: Inbound) {
   if (contact.opted_out_at) await from('messaging', 'contacts').update({ opted_out_at: null }).eq('id', contact.id);
 
   if (claim) {
+    // Drop 04: primero el personaje como imagen (lo que vino a buscar), después los tickets.
+    if (claim.profile && (claim.reply.status === 'credited' || claim.reply.status === 'already_yours')) {
+      try { await sendProfileImage(to, claim.profile, claim.reply.nickname ?? null); } catch (e) { console.error('imagen del personaje', e); }
+    }
     await sendToContact(to, webClaimText(claim.reply), 'web_claim');
     // El mensaje para reenviar va aparte, así se reenvía solo eso (con la vista previa de /jugar).
     const r = claim.reply;
@@ -161,6 +188,14 @@ export async function handleInbound(m: Inbound) {
     return { handled: true, reply: `web_claim:${claim.reply.status}` };
   }
   if (cmd === 'ranking') {
+    // Quien ya tenía WhatsApp llega acá desde el botón final del Drop: si el Drop manda el personaje y todavía no se lo mandamos, va primero.
+    try {
+      const lp = await liveProfileFor(nodeId);
+      if (lp) {
+        const sent = await must(from('messaging', 'messages').select('id').eq('node_id', nodeId).eq('purpose', 'web_claim_profile').eq('status', 'sent').limit(1).maybeSingle(), 'personaje enviado');
+        if (!sent) await sendProfileImage(to, lp.profile, lp.nickname);
+      }
+    } catch (e) { console.error('imagen del personaje', e); }
     await sendToContact(to, await rankingText(nodeId), 'ranking', 'ranking');
     return { handled: true, reply: 'ranking' };
   }
