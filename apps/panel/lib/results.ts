@@ -26,6 +26,8 @@ export type StimulusMeta = {
   order?: number;
   options?: string[];
   itemLabels?: string[];
+  /** Escenas con ítems: los ítems y sus opciones, si la carta los declara (content.sceneItems). Mandan sobre lo que se deduce de las respuestas. */
+  sceneItems?: { item: string; options: string[] }[];
   optionA?: string | null;
   optionB?: string | null;
   signalPairId?: string | null;

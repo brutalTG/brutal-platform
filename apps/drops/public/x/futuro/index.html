@@ -322,10 +322,10 @@ const E = [
 /* 1 · línea de tiempo */
 { id: 'cal', r(done) {
   const Y = new Date().getFullYear();
-  const st = [{ k: 'UNA PREVIA, UN TURNO', t: 'Nada más allá de esta semana' }, { k: 'UN CUMPLE, UNA CUOTA', t: 'Algo este mes' }, { k: 'UN RECITAL, UN VIAJE', t: 'Algo en unos meses' }, { k: 'UNAS VACACIONES, UN CURSO', t: `Algo en ${Y + 1}` }, { k: 'UN POSGRADO, UN CRÉDITO', t: `Algo de ${Y + 2} en adelante` }];
+  const st = [{ k: 'UNA PREVIA, UN TURNO', t: 'Nada más allá de esta semana' }, { k: 'UN CUMPLE, UNA CUOTA', t: 'Algo este mes' }, { k: 'UN RECITAL, UN VIAJE', t: 'Algo en unos meses' }, { k: 'UNAS VACACIONES, UN CURSO', t: `Algo en ${Y + 1}`, a: 'Algo el año que viene' }, { k: 'UN POSGRADO, UN CRÉDITO', t: `Algo de ${Y + 2} en adelante`, a: 'Algo de dentro de dos años en adelante' }];
   open(`${Q('¿Qué es lo más lejos que tenés <mark>agendado</mark>?', 'Con fecha. Lo que tenés en la cabeza no cuenta.')}<div id="ru"></div><button class="go" id="ok" disabled>Hasta acá</button>
   ${N('Foco · Horizonte temporal, medido por conducta: hasta dónde llega lo que ya se comprometió a hacer. Base del eje «Vivís al día / Mirás lejos».')}`, 'TU AGENDA');
-  ruler('#ru', st, (v, i) => { S.ans.cal = i; tick(); done(v.t, { nivel: i }); }, '#ok');
+  ruler('#ru', st, (v, i) => { S.ans.cal = i; tick(); done(v.a || v.t, { nivel: i }); }, '#ok');
 } },
 /* 2 · tachar el ticket */
 { id: 'luz', r(done) {
@@ -353,7 +353,7 @@ const E = [
       const v = FR[+b.dataset.i]; const sl = $('#sl'); sl.textContent = FRS[+b.dataset.i]; sl.classList.add('on'); g[k] = v; tick();
       later(() => {
         if (k < 2) close(() => step(k + 1));
-        else { S.ans.grid = g; done(MAND.map((m, j) => `${m}: ${g[j]}`).join(' · '), { casa: g[0], hijos: g[1], laburo: g[2] }, MAND.map((m, j) => ({ item: m, respuesta: g[j], ms: ms[j] }))); }
+        else { S.ans.grid = g; done(MAND.map((m, j) => `${m}: ${g[j]}`).join(' · '), { casa: g[0], hijos: g[1], laburo: g[2] }, MAND.map((m, j) => ({ item: `Vos · ${m}`, respuesta: g[j], ms: ms[j] }))); }
       }, 750);
     });
   };
@@ -462,7 +462,7 @@ const E = [
   ${N('Foco · Horizonte. Se compara con lo que marcó como "Ya lo tengo" en la carta 3.')}`, 'TUS VIEJOS');
   card.querySelectorAll('.fr').forEach(r => r.querySelectorAll('.box').forEach(b => b.onclick = () => { touch(); r.querySelectorAll('.box').forEach(x => x.classList.toggle('on', x === b)); pv[+r.dataset.k] = b.dataset.v; $('#ok').disabled = pv.filter(Boolean).length < 3; }));
   let d = false;
-  $('#ok').onclick = () => { if (d) return; d = true; S.ans.viej = pv.slice(); tick(); done(MAND.map((m, j) => `${m}: ${pv[j]}`).join(' · '), { casa: pv[0], hijos: pv[1], laburo: pv[2], si: pv.filter(x => x === 'Sí').length }, MAND.map((m, j) => ({ item: m, respuesta: pv[j] }))); };
+  $('#ok').onclick = () => { if (d) return; d = true; S.ans.viej = pv.slice(); tick(); done(MAND.map((m, j) => `${m}: ${pv[j]}`).join(' · '), { casa: pv[0], hijos: pv[1], laburo: pv[2], si: pv.filter(x => x === 'Sí').length }, MAND.map((m, j) => ({ item: `Tus viejos · ${m}`, respuesta: pv[j] }))); };
 } },
 /* 11 · tapa del diario */
 { id: 'd27', r(done) {

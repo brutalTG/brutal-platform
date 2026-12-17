@@ -53,15 +53,23 @@ export function expandScenes(obs: Obs[], meta: Map<string, StimulusMeta>): { obs
     const practice = shuffled ? [...pos.entries()].filter(([, xs]) => xs.every((x) => x === 0)).map(([n]) => n) : [];
     const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const items = [...pos.keys()].filter((n) => !practice.includes(n)).sort((a, b) => mean(pos.get(a)!) - mean(pos.get(b)!) || a.localeCompare(b, 'es'));
-    const options = new Map(items.map((n) => {
+    const options = new Map<string, string[]>(items.map((n) => {
       const m = labels.get(n) ?? new Map<string, number>();
       // Una etiqueta suelta (una o dos veces, menos del 2%) es una respuesta cruzada de otra tarjeta: no es una opción.
       const total = [...m.values()].reduce((a, b) => a + b, 0);
       const real = [...m.entries()].filter(([, c]) => !(c <= 2 && c / total < 0.02)).map(([l]) => l);
       return [n, real.sort((a, b) => a.localeCompare(b, 'es'))] as const;
     }));
-    plans.set(sid, { items, options, binary: items.length > 0 && items.every((n) => options.get(n)!.length <= 2) });
     const base = meta.get(sid);
+    // Si la carta declara sus ítems y opciones, mandan: no depende de qué respondió la gente (con pocas respuestas
+    // una pregunta de cuatro opciones parecería de dos), y las opciones salen en el orden de la carta.
+    const declared = base?.sceneItems?.length ? base.sceneItems : null;
+    if (declared) {
+      items.splice(0, items.length, ...declared.map((x) => x.item));
+      options.clear();
+      for (const x of declared) options.set(x.item, x.options);
+    }
+    plans.set(sid, { items, options, binary: items.length > 0 && items.every((n) => options.get(n)!.length <= 2) });
     const plan = plans.get(sid)!;
     if (plan.binary) {
       outMeta.set(sid, { ...base, format: 'scene_rafaga', itemLabels: items, itemOptions: items.map((n) => { const [a = 'A', b = 'B'] = options.get(n)!; return [a, b] as [string, string]; }), labelA: null, labelB: null });
