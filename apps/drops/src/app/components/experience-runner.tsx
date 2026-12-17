@@ -82,7 +82,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
       const m = e.data as { type?: string } & Record<string, any>;
       if (m?.type === "brutal:ready") {
         frameReady.current = true;
-        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [] }); }
+        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null }); }
         return;
       }
       if (m?.type === "brutal:scene") {
@@ -112,9 +112,9 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
   useEffect(() => {
     if (session && frameReady.current && !initSent.current) {
       initSent.current = true;
-      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [] });
+      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null });
     }
-  }, [session, post, isTest, scenes.length, drop.profileNeed]);
+  }, [session, post, isTest, scenes.length, drop.profileNeed, drop.profileAge]);
 
   if (startError) {
     return (
@@ -134,6 +134,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
         webClaim={webClaim}
         botUrl={botUrl}
         dropKey={isTest ? undefined : drop.id}
+        note={typeof (drop.reveal as { claimNote?: unknown } | undefined)?.claimNote === "string" ? (drop.reveal as { claimNote: string }).claimNote : undefined}
         onClaim={async () => {
           try {
             await completion.current;

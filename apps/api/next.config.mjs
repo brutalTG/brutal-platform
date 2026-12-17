@@ -6,6 +6,10 @@ const nextConfig = {
   outputFileTracingIncludes: {
     '/amigos/**': ['./assets/fonts/**'],
     '/internal/amigos/**': ['./assets/fonts/**'],
+    // Drop 04: el personaje que manda el bot al reclamar.
+    '/whatsapp/**': ['./assets/fonts/**'],
+    '/internal/simulate': ['./assets/fonts/**'],
+    '/drops-preview/**': ['./assets/fonts/**'],
   },
   async headers() {
     return [{

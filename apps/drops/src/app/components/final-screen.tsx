@@ -25,11 +25,13 @@ interface Props {
   botUrl: string | null;
   /** Para el Pixel de Meta: qué Drop terminó (sin valor en partidas de prueba, que no se cuentan). */
   dropKey?: string;
+  /** Una línea arriba del botón (Drop 04: "Tu personaje te llega por WhatsApp"). Sale de reveal.claimNote. */
+  note?: string;
 }
 
 const YELLOW = "#E8FF00";
 
-export function FinalScreen({ prize, tickets, onClaim, webClaim, botUrl, dropKey }: Props) {
+export function FinalScreen({ prize, tickets, onClaim, webClaim, botUrl, dropKey, note }: Props) {
   const [state, setState] = useState<"claiming" | "ready" | "error">("claiming");
   const started = useRef(false);
   const shown = useCountUp(state === "claiming" ? 0 : tickets);
@@ -77,6 +79,8 @@ export function FinalScreen({ prize, tickets, onClaim, webClaim, botUrl, dropKey
             </div>
             <p className="font-['Roboto'] text-[16px] text-white/50">{perChance} tickets = 1 chance</p>
           </div>
+
+          {note && <p className="font-['Roboto'] font-bold text-[17px] text-white text-center leading-snug">{note}</p>}
 
           {state === "error" ? (
             <button onClick={claim} className="w-full h-[78px] rounded-full font-['Roboto'] font-black text-[22px] text-black active:scale-[0.98]" style={{ backgroundColor: YELLOW }}>

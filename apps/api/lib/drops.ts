@@ -1,4 +1,5 @@
 import 'server-only';
+import { drop04Profile, type Drop04Profile } from './drop04';
 import { env } from './env';
 import { from, must } from './db';
 import { newCode, sha256, signToken, verifyToken } from './crypto';
@@ -255,6 +256,8 @@ function playableDrop(d: DropRow, cards: DQ[], node: Node) {
     ...(cfg.experience?.src ? { experience: { src: String(cfg.experience.src) } } : {}),
     // Onboarding intercalado: qué datos del perfil pregunta el Drop entre escenas (a los nodos de WhatsApp, nada).
     ...(inlineOnboarding(cfg) ? { profileNeed: profileNeed(node) } : {}),
+    // La edad ya cargada: la experiencia la usa en el texto (Drop 04: "terminás de pagar a los…") sin volver a preguntarla.
+    ...(inlineOnboarding(cfg) && node.age != null ? { profileAge: node.age } : {}),
     ...(detectorConfig(cfg.detector) ? { detector: detectorConfig(cfg.detector) } : {}),
     questions: cards.map((c) => {
       const q = c.questions;
@@ -636,7 +639,19 @@ const inviteUrl = (code: string) => `${env.dropsOrigin}/jugar?r=${code}`;
  * se le acredita la partida y, si es su primera vez, el amigo que lo invitó suma REFERRAL_TICKETS.
  * null: el código no existe (el mensaje sigue el camino normal).
  */
-export async function claimWebTickets(phone: string, code: string): Promise<{ nodeId: string; reply: WebClaimReply } | null> {
+/**
+ * El personaje que manda el bot como imagen al reclamar (Drop 04). El Drop lo pide en config.profileImage.label:
+ * la carta cuya respuesta trae el personaje. Sin eso, o si la partida no llegó hasta ahí, null.
+ */
+export async function sessionProfile(sessionId: string, config: any): Promise<Drop04Profile | null> {
+  const label = typeof config?.profileImage?.label === 'string' ? config.profileImage.label : null;
+  if (!label) return null;
+  const ob = await must(from('signal', 'observations').select('value').eq('session_id', sessionId).eq('stimulus->>label', label)
+    .order('observed_at', { ascending: false }).limit(1).maybeSingle(), 'personaje') as { value: unknown } | null;
+  return ob ? drop04Profile(ob.value) : null;
+}
+
+export async function claimWebTickets(phone: string, code: string): Promise<{ nodeId: string; reply: WebClaimReply; profile?: Drop04Profile | null } | null> {
   const claim = await must(from('drops', 'web_claims').select('code, node_id, drop_id, session_id, claimed_at, claimed_node_id').eq('code', code).maybeSingle(), 'reclamo') as any;
   if (!claim) return null;
   const byPhone = await must(from('core', 'nodes').select('id, status').eq('phone_e164', phone).maybeSingle(), 'nodo') as { id: string; status: string } | null;
@@ -651,7 +666,7 @@ export async function claimWebTickets(phone: string, code: string): Promise<{ no
     return { nickname: nick, tickets: Math.max(0, Math.round(Number(me?.tickets) || 0)), prize: prizeInfo(d.config), inviteUrl: inviteUrl(ref), referralTickets: REFERRAL_TICKETS };
   };
   if (claim.claimed_at) {
-    if (byPhone && byPhone.id === claim.claimed_node_id) return { nodeId: byPhone.id, reply: { status: 'already_yours', ...(await holder(byPhone.id)) } };
+    if (byPhone && byPhone.id === claim.claimed_node_id) return { nodeId: byPhone.id, reply: { status: 'already_yours', ...(await holder(byPhone.id)) }, profile: await sessionProfile(claim.session_id, d.config).catch(() => null) };
     return byPhone ? { nodeId: byPhone.id, reply: { status: 'used_by_other' } } : null;
   }
   const guest = await must(from('core', 'nodes').select('id, phone_e164, nickname, birth_date, gender, province, city, referred_by').eq('id', claim.node_id).single(), 'invitado') as any;
@@ -711,7 +726,7 @@ export async function claimWebTickets(phone: string, code: string): Promise<{ no
 
   const h = await holder(targetId);
   // Si la vista del ranking todavía no lo cuenta, al menos lo que acaba de ganar.
-  return { nodeId: targetId, reply: { status: 'credited', ...h, tickets: Math.max(h.tickets, total.tickets) } };
+  return { nodeId: targetId, reply: { status: 'credited', ...h, tickets: Math.max(h.tickets, total.tickets) }, profile: await sessionProfile(claim.session_id, d.config).catch(() => null) };
 }
 
 // ---------- Perfil, billetera, ranking ----------
@@ -786,6 +801,20 @@ async function onboardingTexts() {
 }
 
 /** Lo que se sortea en el Drop en juego (para el bot). */
+/**
+ * El personaje de la partida terminada de este nodo en el Drop en juego, si el Drop lo manda como imagen
+ * (Drop 04). Para los que ya tenían WhatsApp: no mandan código, el botón final les abre el chat con el bot.
+ */
+export async function liveProfileFor(nodeId: string): Promise<{ profile: Drop04Profile; nickname: string | null } | null> {
+  const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
+  if (!d || !(d.config as any)?.profileImage?.label) return null;
+  const node = await nodeOf(nodeId);
+  const s = await must(from('drops', 'sessions').select('id').eq('pseudonym_id', node.pseudonym_id).eq('drop_id', d.id).eq('status', 'completed').maybeSingle(), 'partida') as { id: string } | null;
+  if (!s) return null;
+  const profile = await sessionProfile(s.id, d.config);
+  return profile ? { profile, nickname: node.nickname } : null;
+}
+
 export async function livePrize() {
   const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
   return d ? prizeInfo(d.config as any) : null;

@@ -497,6 +497,8 @@ export interface Drop {
   experience?: { src: string };
   /** Onboarding intercalado: datos del perfil que el Drop pregunta entre escenas (age, zone, gender). */
   profileNeed?: string[];
+  /** Edad ya cargada en el perfil (onboarding intercalado), para la experiencia. */
+  profileAge?: number;
 
   /** Si el Drop tiene cartas de la máquina (voz con `detector: true`), sus reglas. */
   detector?: DetectorConfig;
