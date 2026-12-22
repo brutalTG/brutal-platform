@@ -263,6 +263,13 @@ export async function previewLink(slug: string): Promise<{ ok: true; url: string
     if (r.error) return { ok: false, error: explain(r.error)! };
     n = r.data;
   }
+  // Drop con onboarding intercalado: el probador arranca sin edad, zona ni género, así ve esas preguntas
+  // entre las cartas como alguien nuevo (si no, quedan contestadas desde la primera prueba y no aparecen más).
+  const { data: d } = await from('drops', 'drops').select('config').eq('slug', slug).maybeSingle();
+  if ((d as any)?.config?.onboarding?.mode === 'inline') {
+    const r = await from('core', 'nodes').update({ birth_date: null, gender: null, province: null, city: null }).eq('id', (n as any).id);
+    if (r.error) return { ok: false, error: explain(r.error)! };
+  }
   const code = Array.from(crypto.getRandomValues(new Uint8Array(22)), (b) => ALPHABET[b % 32]).join('');
   const { error } = await from('core', 'access_links').insert({
     code_hash: await sha256(code), app_slug: 'drops', purpose: 'test', node_id: (n as any).id,

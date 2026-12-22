@@ -10,7 +10,8 @@
 -- El +100 por acertar el pronóstico de la carta 9 se resuelve al cierre (pendiente, como la apuesta del Drop 03).
 --
 -- Onboarding intercalado: edad (antes del crédito), zona ("¿de dónde sos?", antes de la carta de amigos) y género
--- (antes de la llave), solo si al perfil le faltan. Mismo premio, fecha de sorteo y temporada que el Drop 03.
+-- (antes de la llave), solo si al perfil le faltan. Sorteo el 20-01-27 (Nacho, 22 Dic 2026). Premio: por ahora el del Drop 03,
+-- falta que Nacho lo defina.
 -- Queda en borrador: se publica desde el panel (Experimentos → Publicar), que cierra solo el Drop anterior.
 -- Idempotente (cartas por etiqueta, Drop por slug).
 
@@ -56,7 +57,7 @@ select 'futuro', '¿HASTA DÓNDE LLEGA TU FUTURO?', 'draft', (select id from eco
     'timeoutMessage', 'Brutal eligió por vos.',
     'multiplierCheckpoints', '{}'::jsonb,
     'experience', jsonb_build_object('src', '/x/futuro/index.html'),
-    'onboarding', jsonb_build_object('mode', 'inline'),
+    'onboarding', jsonb_build_object('mode', 'inline', 'before', jsonb_build_object('age', 6, 'zone', 7, 'gender', 12)),
     'profileImage', jsonb_build_object('label', 'd04-15-perfil'),
     'join', jsonb_build_object('code', 'futuro', 'open', false, 'max', 500),
     'splash', coalesce(
@@ -66,7 +67,8 @@ select 'futuro', '¿HASTA DÓNDE LLEGA TU FUTURO?', 'draft', (select id from eco
       'label', '¿Hasta dónde llega tu futuro?', 'title', '', 'description', '', 'archetypes', jsonb_build_array(),
       'claimNote', 'Tu personaje te llega por WhatsApp cuando reclamás.',
       'prize', coalesce((select config->'reveal'->'prize' from drops.drops where slug = 'dia-de-diciembre'),
-        jsonb_build_object('title', 'LOLLAPALOOZA', 'lines', jsonb_build_array('3 ENTRADAS DE 1 DÍA'), 'drawDate', '10-12-26', 'ticketsPerChance', 100)))
+        jsonb_build_object('title', 'LOLLAPALOOZA', 'lines', jsonb_build_array('3 ENTRADAS DE 1 DÍA'), 'ticketsPerChance', 100))
+        || jsonb_build_object('drawDate', '20-01-27')))
   )
 on conflict (slug) do update set name = excluded.name, config = excluded.config, season_id = excluded.season_id;
 
