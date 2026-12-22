@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { command, inboundGate, parseWati, render, sendText } from './whatsapp.ts';
+import { command, inboundGate, parseWati, render, sendFile, sendText } from './whatsapp.ts';
 
 test('lee mensajes entrantes de WATI y descarta los propios', () => {
   const msgs = parseWati([
@@ -47,4 +47,13 @@ test('con WATI manda un mensaje de sesión al número', async () => {
     (async (u: URL) => { url = String(u); return new Response(JSON.stringify({ result: true, message: { whatsappMessageId: 'abc' } })); }) as unknown as typeof fetch);
   assert.deepEqual(r, { ok: true, providerMessageId: 'abc' });
   assert.match(url, /sendSessionMessage\/5491155551234\?messageText=hola/);
+});
+
+test('manda una imagen a WATI como archivo, con el texto al pie', async () => {
+  let seen: { url: string; form: FormData | null } = { url: '', form: null };
+  const fake = (async (url: URL, init: RequestInit) => { seen = { url: String(url), form: init.body as FormData }; return new Response(JSON.stringify({ result: true, message: { id: 'm1' } })); }) as unknown as typeof fetch;
+  const r = await sendFile({ mode: 'wati', endpoint: 'https://live.wati.io/123', token: 'tok', channel: '5491131897653' }, '+54 9 11 5555-1234', { bytes: new Uint8Array([1, 2, 3]), name: 'perfil.png', type: 'image/png' }, 'Te salió', fake);
+  assert.deepEqual(r, { ok: true, providerMessageId: 'm1' });
+  assert.match(seen.url, /\/api\/v1\/sendSessionFile\/5491155551234\?caption=Te\+sali%C3%B3/);
+  assert.equal((seen.form?.get('file') as File).name, 'perfil.png');
 });
