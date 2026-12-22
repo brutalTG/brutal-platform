@@ -37,6 +37,33 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // Entrada desde anuncios (/jugar): el pedido que crea la partida sale con el HTML, en paralelo con la descarga del
+      // juego. Antes esperaba a que bajara todo el código. WebEntry.tsx usa esta respuesta (window.__brutalStart); si hay
+      // una partida guardada no se pide nada. Las claves de localStorage y el cuerpo son los mismos que en WebEntry.tsx.
+      (function () {
+        try {
+          if (location.pathname.replace(/\/+$/, "") !== "/jugar") return;
+          var q = new URLSearchParams(location.search);
+          var drop = (q.get("drop") || "").toLowerCase().replace(/[^a-z0-9-]/g, "") || null;
+          var id = null;
+          try {
+            var v = JSON.parse(localStorage.getItem(drop ? "brutal_web:" + drop : "brutal_web") || "null");
+            if (!q.get("nuevo") && v && v.url && Date.now() - Number(v.at) < 70 * 3600000) return;
+            id = localStorage.getItem("brutal_client");
+            if (!id && crypto.randomUUID) { id = crypto.randomUUID(); localStorage.setItem("brutal_client", id); }
+          } catch (e) {}
+          window.__brutalStart = fetch("%VITE_API_URL%".replace(/\/+$/, "") + "/web/start", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              drop: drop, ref: q.get("r"), source: q.get("utm_campaign") || q.get("de") || q.get("utm_source"), client: id, direct: true,
+              device: { userAgent: navigator.userAgent, width: window.innerWidth, height: window.innerHeight }
+            })
+          });
+          window.__brutalStart.catch(function () {});
+        } catch (e) {}
+      })();
+    </script>
     <!-- Meta Pixel: solo en producción (drops.brutal.lat). Eventos del embudo en src/app/components/meta-pixel.ts -->
     <script>
       if (location.hostname === "drops.brutal.lat") {

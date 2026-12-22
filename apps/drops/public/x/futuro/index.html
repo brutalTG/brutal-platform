@@ -58,7 +58,7 @@ mark{background:var(--ink);color:var(--pap);padding:0 .14em;-webkit-box-decorati
 .on>.mk path{stroke-dashoffset:0}
 @keyframes blink{50%{opacity:0}}
 /* línea de tiempo */
-.tl{position:relative;touch-action:none;margin-top:2px}
+.tl{position:relative;margin-top:2px}
 .tl .ln,.tl .fl{position:absolute;left:17px;top:24px;width:4px;border-radius:2px}
 .tl .ln{bottom:32px;background:repeating-linear-gradient(#c9c2b4 0 6px,transparent 6px 11px)}
 .tl .fl{height:0;background:var(--or);transition:height .5s cubic-bezier(.4,0,.2,1)}
@@ -73,6 +73,12 @@ mark{background:var(--ink);color:var(--pap);padding:0 .14em;-webkit-box-decorati
 .tst.fut .lb b,.tst.fut .lb small,.tst.past .lb b,.tst.past .lb small{color:#bcb5a8}
 .tst.on .nd{background:var(--or);transform:scale(1.35)}
 .tst.on .lb b{background:var(--ink);color:var(--pap);padding:2px 7px;margin-left:-7px}
+/* aviso de la primera carta: cuánto dura y qué se gana */
+.pz{display:flex;align-items:center;gap:10px;margin:0;padding:9px 12px;background:var(--ink);color:var(--pap);font:12px/1.2 'Archivo Black',sans-serif;letter-spacing:.02em;text-transform:uppercase}
+.pz svg{flex:none;width:21px;height:14px;color:var(--or)}
+/* en pantallas bajas (el navegador de Instagram) las cinco opciones tienen que entrar sin deslizar */
+@media(max-height:700px){.top{padding-top:12px}.c1{padding-top:8px;padding-bottom:10px;gap:9px}.c1 .q{font-size:22px}.c1 .sub{font-size:14px}.c1 .tst{min-height:58px}.c1 .tst .lb b{font-size:17px}.c1 .tl .ln{bottom:27px}}
+@media(max-height:600px){.c1 .tst{min-height:50px}.c1 .tst .lb{gap:1px}.c1 .tst .lb b{font-size:15px}.c1 .tl .ln{bottom:23px}}
 /* ticket de factura */
 .tkt{background:#fff;border:2px solid var(--ink);border-bottom:0;padding:14px 16px 6px;font-weight:700;position:relative;margin-bottom:12px}
 .tkt::after{content:'';position:absolute;left:-2px;right:-2px;bottom:-12px;height:12px;background:linear-gradient(135deg,#fff 6px,transparent 0) 0 0/12px 12px,linear-gradient(-135deg,#fff 6px,transparent 0) 0 0/12px 12px;filter:drop-shadow(0 2px 0 var(--ink))}
@@ -272,7 +278,7 @@ function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('o
 function showTk() { $('#tk').textContent = S.tk + ' TICKETS'; }
 function tick(v = 10) { S.tk += v; const k = $('#tk'); showTk(); k.classList.remove('bump'); void k.offsetWidth; k.classList.add('bump'); }
 function tag(t) { $('#tg').textContent = t; }
-function paint(html, meta) { if (meta) tag(`${meta} · ${Math.min(S.n, tot())}/${tot()}`); card.innerHTML = html; card.classList.remove('in', 'out'); void card.offsetWidth; card.classList.add('in'); card.scrollTop = 0; S.t0 = performance.now(); S.first = null; }
+function paint(html, meta) { if (meta) tag(`${meta} · ${Math.min(S.n, tot())}/${tot()}`); card.innerHTML = html; card.classList.remove('in', 'out', 'c1'); void card.offsetWidth; card.classList.add('in'); card.scrollTop = 0; S.t0 = performance.now(); S.first = null; }
 function open(html, meta) { S.n++; paint(html, meta); }
 function close(cb) { const t = S.tok; card.classList.remove('in'); card.classList.add('out'); setTimeout(() => { if (t === S.tok) cb(); }, RM ? 0 : 280); }
 function mark(el) { if (!el.querySelector(':scope>.mk')) el.insertAdjacentHTML('beforeend', MK); requestAnimationFrame(() => el.classList.add('on')); }
@@ -286,23 +292,19 @@ function versus(sel, arr, cb) {
   let d = false;
   box.querySelectorAll('.vsb').forEach(b => b.onclick = () => { if (d) return; d = true; touch(); const at = performance.now(); mark(b); later(() => cb(arr[+b.dataset.i], at), 600); });
 }
-function ruler(sel, stops, cb, okSel) {
+/** Línea de tiempo: un toque elige y pasa sola. Antes había que elegir y después confirmar con un botón que en el
+    navegador de Instagram quedaba afuera de la pantalla (y sobre la línea no se podía deslizar para llegar). */
+function ruler(sel, stops, cb) {
   const box = card.querySelector(sel);
   box.innerHTML = `<div class="tl"><span class="ln"></span><span class="fl"></span><div class="tlh"><i></i>HOY</div>${stops.map((s, i) => `<button class="tst" data-i="${i}"><span class="nd"></span><span class="lb"><small>${s.k}</small><b>${s.t}</b></span></button>`).join('')}</div>`;
-  const tl = box.querySelector('.tl'), fl = tl.querySelector('.fl'), sts = [...tl.querySelectorAll('.tst')]; let cur = null;
-  const set = i => {
-    if (i === cur) return; cur = i; touch();
-    sts.forEach((s, j) => { s.classList.toggle('on', j === i); s.classList.toggle('past', j < i); s.classList.toggle('fut', j > i); });
-    const n = sts[i].querySelector('.nd'), tr = tl.getBoundingClientRect(), nr = n.getBoundingClientRect(); fl.style.height = (nr.top + nr.height / 2 - tr.top - 24) + 'px';
-    card.querySelector(okSel).disabled = false;
-  };
-  const at = y => { let best = 0, bd = 1e9; sts.forEach((s, j) => { const r = s.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - y); if (d < bd) { bd = d; best = j; } }); return best; };
-  let dr = false;
-  tl.onpointerdown = e => { dr = true; tl.setPointerCapture(e.pointerId); set(at(e.clientY)); };
-  tl.onpointermove = e => { if (dr) set(at(e.clientY)); };
-  tl.onpointerup = () => dr = false; tl.onpointercancel = () => dr = false;
+  const tl = box.querySelector('.tl'), fl = tl.querySelector('.fl'), sts = [...tl.querySelectorAll('.tst')];
   let d = false;
-  card.querySelector(okSel).onclick = () => { if (cur == null || d) return; d = true; cb(stops[cur], cur); };
+  sts.forEach((b, i) => b.onclick = () => {
+    if (d) return; d = true; touch();
+    sts.forEach((s, j) => { s.classList.toggle('on', j === i); s.classList.toggle('past', j < i); s.classList.toggle('fut', j > i); });
+    const tr = tl.getBoundingClientRect(), nr = b.querySelector('.nd').getBoundingClientRect(); fl.style.height = (nr.top + nr.height / 2 - tr.top - 24) + 'px';
+    later(() => cb(stops[i], i), 750);
+  });
 }
 
 /* --- contenido --- */
@@ -324,9 +326,10 @@ const E = [
 { id: 'cal', r(done) {
   const Y = new Date().getFullYear();
   const st = [{ k: 'UNA PREVIA, UN TURNO', t: 'Nada más allá de esta semana' }, { k: 'UN CUMPLE, UNA CUOTA', t: 'Algo este mes' }, { k: 'UN RECITAL, UN VIAJE', t: 'Algo en unos meses' }, { k: 'UNAS VACACIONES, UN CURSO', t: `Algo en ${Y + 1}`, a: 'Algo el año que viene' }, { k: 'UN POSGRADO, UN CRÉDITO', t: `Algo de ${Y + 2} en adelante`, a: 'Algo de dentro de dos años en adelante' }];
-  open(`${Q('¿Qué es lo más lejos que tenés <mark>agendado</mark>?', 'Con fecha. Lo que tenés en la cabeza no cuenta.')}<div id="ru"></div><button class="go" id="ok" disabled>Hasta acá</button>
+  open(`<p class="pz"><svg viewBox="0 0 24 16" aria-hidden="true"><path fill="currentColor" d="M1 1h22v4.5a2.5 2.5 0 0 0 0 5V15H1v-4.5a2.5 2.5 0 0 0 0-5z"/></svg>3 minutos · cada carta suma tickets para el sorteo</p>${Q('¿Qué es lo más lejos que tenés <mark>agendado</mark>?', 'Con fecha. Lo que tenés en la cabeza no cuenta.')}<div id="ru"></div>
   ${N('Foco · Horizonte temporal, medido por conducta: hasta dónde llega lo que ya se comprometió a hacer. Base del eje «Vivís al día / Mirás lejos».')}`, 'TU AGENDA');
-  ruler('#ru', st, (v, i) => { S.ans.cal = i; tick(); done(v.a || v.t, { nivel: i }); }, '#ok');
+  ruler('#ru', st, (v, i) => { S.ans.cal = i; tick(); done(v.a || v.t, { nivel: i }); });
+  card.classList.add('c1');
 } },
 /* 2 · tachar el ticket */
 { id: 'luz', r(done) {

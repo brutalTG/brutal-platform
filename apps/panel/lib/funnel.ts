@@ -8,7 +8,7 @@
 // ============================================================
 
 import { from } from './db';
-import { ofDrop } from './funnel-drop';
+import { firstCard, isInternalCampaign, ofDrop } from './funnel-drop';
 
 export type FunnelWindow = '1h' | 'hoy' | 'ayer' | 'hoy_ayer' | '7d' | 'todo';
 /** Experimentos (Drops) para elegir en el embudo: el que está en juego primero. */
@@ -38,11 +38,9 @@ export type FunnelData = {
 
 const ONB_LABELS: Record<string, string> = { single: 'Pantalla única (edad, género, zona)', intro: 'Entrá a Brutal', nickname: 'Apodo', age: 'Edad', gender: 'Género', location: 'Dónde vivís', closing: 'Cierre' };
 // Campañas del equipo para probar (no son gente de los anuncios): van aparte, plegadas.
-const INTERNAL = new Set(['bauti', 'brutal', 'test', 'prueba']);
 const channelKind = (c: string): ChannelKind => {
   if (!c.startsWith('ads:') || c === 'ads:amigo') return 'organic';
-  const name = c.slice(4).toLowerCase();
-  return INTERNAL.has(name) || name.startsWith('qa') || name.startsWith('test') ? 'internal' : 'ads';
+  return isInternalCampaign(c.slice(4)) ? 'internal' : 'ads';
 };
 const channelLabel = (c: string) =>
   c === 'ads:whatsapp-jugar' ? 'Anuncio → WhatsApp (JUGAR)' : c === 'ads:ig-ab-drop' ? 'Anuncio de Instagram → Drop' : c === 'whatsapp' ? 'Escribieron al WhatsApp sin anuncio'
@@ -134,6 +132,8 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
     const since = drop ? maxIso(r0.since, drop.published_at) : r0.since;
     const until = drop ? minIso(r0.until, drop.status === 'live' ? null : drop.closes_at) : r0.until;
     const inline = drop?.config?.onboarding?.mode === 'inline';
+    // Sin placa de inicio: se cae directo en la primera carta.
+    const direct = inline && (!drop?.config?.splash || drop.config.splash.mode === 'none');
     const dropInfo = drop ? { slug: drop.slug, name: drop.name, from: drop.published_at, to: drop.status === 'live' ? null : drop.closes_at } : null;
     Object.assign(empty, { drop: dropInfo, drops, range: { from: since, to: until } });
     if (until && until <= since) return empty;
@@ -185,11 +185,20 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
       const onboarded = (n: (typeof nodes)[number]) => Boolean(n.nickname) || has(n, 'onb_done');
       const started = (n: (typeof nodes)[number]) => sessByNode.has(n.id);
       const done = (n: (typeof nodes)[number]) => sessByNode.get(n.id)?.status === 'completed';
+      const card1 = (n: (typeof nodes)[number]) => firstCard(ev.get(n.id), Number(sessByNode.get(n.id)?.position ?? 0));
       const count = (f: (n: (typeof nodes)[number]) => boolean) => list.filter(f).length;
       const first = channel === 'ads:whatsapp-jugar' || channel === 'whatsapp' ? 'Escribieron al bot' : 'Abrieron el link';
       return {
         channel, label: channelLabel(channel), kind: channelKind(channel), liveNow: count(isLive),
-        steps: inline ? [
+        steps: direct ? [
+          { key: 'in', label: first, n: list.length },
+          { key: 'card', label: 'Vieron la primera carta', meta: 'ViewContent', n: count((n) => card1(n).seen) },
+          { key: 'touch', label: 'La tocaron', n: count((n) => card1(n).touched) },
+          { key: 'first', label: 'La contestaron', n: count((n) => card1(n).answered) },
+          { key: 'onb', label: 'Completaron edad, zona y género', meta: 'CompleteRegistration', n: count(onboarded) },
+          { key: 'done', label: 'Terminaron el Drop', meta: 'Lead', n: count(done) },
+          { key: 'claim', label: 'Reclamaron por WhatsApp', n: count((n) => claimers.has(n.id)) },
+        ] : inline ? [
           // Onboarding intercalado: edad, zona y género se contestan adentro del Drop, después de empezarlo.
           { key: 'in', label: first, n: list.length },
           { key: 'intro', label: 'Vieron la placa', meta: 'ViewContent', n: count((n) => has(n, 'intro_view') || has(n, 'intro_enter') || started(n)) },

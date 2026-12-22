@@ -12,3 +12,13 @@ export function ofDrop<T extends { id: string }>(
   const known = new Set([...starts, ...plays].map((x) => x.node_id));
   return nodes.filter((n) => mine.has(n.id) || !known.has(n.id));
 }
+
+/** Campañas del equipo para probar (prueba-claude, qa…): no son gente de los anuncios. */
+export const isInternalCampaign = (name: string) => /^(bauti|brutal|claude-check)$|^(qa|test|prueba)/i.test(name);
+
+/** Drop que cae directo en la primera carta: qué hizo cada persona con ella. Contestarla implica haberla visto y tocado. */
+export function firstCard(events: Set<string> | undefined, position: number) {
+  const answered = position >= 1;
+  const touched = answered || Boolean(events?.has('card_touch'));
+  return { seen: touched || Boolean(events?.has('card_view')), touched, answered };
+}
