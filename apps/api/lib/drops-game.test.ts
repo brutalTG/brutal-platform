@@ -484,3 +484,13 @@ test('varios Drops en juego: el link elige; sin link, el último publicado que n
   assert.equal(shareUrl('https://drops.brutal.lat/jugar?drop=en-camino&r=abc123'), 'https://drops.brutal.lat/compartir?drop=en-camino&r=abc123');
   assert.equal(shareUrl('https://drops.brutal.lat/jugar?r=abc123'), 'https://drops.brutal.lat/compartir?r=abc123');
 });
+
+import { directEntry } from './drops-game.ts';
+test('entrada directa: solo experiencias sin placa y con el perfil intercalado', () => {
+  const cfg = { experience: { src: '/x/en-camino/index.html' }, onboarding: { mode: 'inline' }, splash: { mode: 'none' } };
+  assert.equal(directEntry(cfg), true);
+  assert.equal(directEntry({ ...cfg, splash: { mode: 'image' } }), false);
+  assert.equal(directEntry({ ...cfg, onboarding: { mode: 'single' } }), false);
+  assert.equal(directEntry({ ...cfg, experience: undefined }), false);
+  assert.equal(directEntry(null), false);
+});

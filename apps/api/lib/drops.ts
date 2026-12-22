@@ -6,7 +6,7 @@ import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
 import { isCrawler, ageGate, inlineOnboarding, profileNeed, profileUpdate,
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
-  resolveReward, sceneTickets, sessionMultiplier, cleanDropSlug, pickDrop, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
+  resolveReward, sceneTickets, sessionMultiplier, cleanDropSlug, directEntry, pickDrop, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
 import { countFillers, parseAnswer } from './game';
 import { db } from './db';
@@ -25,16 +25,19 @@ export type Access = { linkId: string; nodeId: string; purpose: 'onboarding' | '
 const CODE_RE = /^[a-z2-9]{16,40}$/;
 
 /** Crea un link personal. purpose onboarding = completar el perfil; drop = jugar (o ver el perfil). */
-export async function createDropsLink(nodeId: string, opts: { purpose: 'onboarding' | 'drop'; destination?: 'drop' | 'profile'; dropSlug?: string | null; hours?: number; test?: boolean }) {
+export async function createDropsLink(nodeId: string, opts: { purpose: 'onboarding' | 'drop'; destination?: 'drop' | 'profile'; dropSlug?: string | null; hours?: number; test?: boolean; opened?: boolean }) {
   const code = newCode();
+  const now = new Date().toISOString();
   const hours = Math.min(168, Math.max(1, opts.hours ?? 48));
   const destination = opts.purpose === 'onboarding' ? 'onboarding' : opts.destination ?? 'drop';
-  await must(from('core', 'access_links').insert({
+  const link = await must(from('core', 'access_links').insert({
     code_hash: await sha256(code), app_slug: 'drops', purpose: opts.test ? 'test' : opts.purpose === 'onboarding' ? 'onboarding' : 'activity',
     node_id: nodeId, target_type: destination, target_id: opts.dropSlug ?? null, max_uses: 50,
     expires_at: new Date(Date.now() + hours * 3600_000).toISOString(),
-  }), 'crear link de Drops');
-  return { url: `${env.dropsOrigin}/a/${code}`, code };
+    // Entró en el mismo pedido que creó el link: ya cuenta como abierto.
+    ...(opts.opened ? { uses: 1, first_opened_at: now, last_opened_at: now } : {}),
+  }).select('id').single(), 'crear link de Drops') as { id: string };
+  return { url: `${env.dropsOrigin}/a/${code}`, code, id: link.id, hours };
 }
 
 function accessOf(link: any): Access {
@@ -134,10 +137,13 @@ export async function joinShared(b: { code?: unknown; client?: unknown; source?:
 type Node = { id: string; status: string; acquisition_channel?: string | null; nickname: string | null; age: number | null; is_minor: boolean; adult_verified: boolean; province: string | null; gender?: string | null; birth_date: string | null; pseudonym_id: string };
 
 async function nodeOf(nodeId: string): Promise<Node> {
-  const n = await must(from('core', 'nodes').select('id, status, acquisition_channel, nickname, birth_date, province, gender, city').eq('id', nodeId).maybeSingle(), 'nodo') as any;
+  const [n, f, ps] = await Promise.all([
+    must(from('core', 'nodes').select('id, status, acquisition_channel, nickname, birth_date, province, gender, city').eq('id', nodeId).maybeSingle(), 'nodo') as Promise<any>,
+    must(from('core', 'node_facts').select('age, is_minor').eq('id', nodeId).maybeSingle(), 'datos del nodo') as Promise<any>,
+    must(from('core', 'node_pseudonyms').select('pseudonym_id').eq('node_id', nodeId).maybeSingle(), 'seudónimo') as Promise<any>,
+  ]);
   if (!n) throw new HttpError(404, 'node_not_found', 'Node not found');
-  const f = await must(from('core', 'node_facts').select('age, is_minor').eq('id', nodeId).maybeSingle(), 'datos del nodo') as any;
-  const ps = await must(from('core', 'node_pseudonyms').select('pseudonym_id').eq('node_id', nodeId).single(), 'seudónimo') as any;
+  if (!ps) throw new Error('seudónimo: el nodo no tiene');
   // Plata solo a mayores verificados: sin edad cargada (ej. jugadores del link de grupo) no se acredita efectivo.
   return { ...n, age: f?.age ?? null, is_minor: Boolean(f?.is_minor), adult_verified: f?.is_minor === false, pseudonym_id: ps.pseudonym_id };
 }
@@ -332,6 +338,11 @@ export async function gate(a: Access) {
 }
 
 // ---------- Partida ----------
+const insertSession = (pseudonymId: string, d: DropRow, device: unknown) => from('drops', 'sessions').insert({
+  pseudonym_id: pseudonymId, drop_id: d.id, drop_version: d.version, status: 'started', position: 0, multiplier: 1,
+  device: typeof device === 'object' && device ? device : {},
+}).select('id').single();
+
 export async function startSession(a: Access, body: { drop_id?: string; device?: unknown }) {
   if (!body.drop_id) throw new HttpError(400, 'drop_id_required', 'drop_id required');
   if (a.dropSlug && a.dropSlug !== body.drop_id) throw new HttpError(403, 'wrong_drop', 'Access link is for a different drop');
@@ -350,10 +361,7 @@ export async function startSession(a: Access, body: { drop_id?: string; device?:
     if (existing.status === 'completed' || existing.claimed_at) throw new HttpError(409, 'already_completed', 'Already completed');
     return { session_id: existing.id, resumed: true, current_index: existing.position };
   }
-  const { data, error } = await from('drops', 'sessions').insert({
-    pseudonym_id: node.pseudonym_id, drop_id: d.id, drop_version: d.version, status: 'started', position: 0, multiplier: 1,
-    device: typeof body.device === 'object' && body.device ? body.device : {},
-  }).select('id').single();
+  const { data, error } = await insertSession(node.pseudonym_id, d, body.device);
   if (error) {
     // Dos pestañas a la vez: la otra ya la creó.
     const again = await sessionOf(node.pseudonym_id, d.id);
@@ -583,7 +591,7 @@ export async function claimDrop(a: Access, body: { dropId?: string; drop_id?: st
 
 // ---------- Entrada web desde anuncios ----------
 /** Alguien llega desde un anuncio (o el link de un amigo): nodo invitado sin teléfono y link al onboarding. */
-export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown; drop?: unknown }, userAgent?: string | null) {
+export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown; drop?: unknown; direct?: unknown; device?: unknown }, userAgent?: string | null) {
   // La vista previa de un link (Facebook, WhatsApp…) no es una persona: no crea nodo ni entra al embudo.
   if (isCrawler(userAgent)) return { ok: true, crawler: true };
   const ref = cleanReferral(b.ref);
@@ -604,15 +612,42 @@ export async function webStart(b: { ref?: unknown; source?: unknown; client?: un
     else if (!/duplicate/i.test(error.message)) throw new Error(`nodo web: ${error.message}`);
   }
   if (!nodeId) throw new Error('nodo web: no se pudo crear');
+  const started = { drop_slug: d.slug, event: 'web_start', node_id: nodeId, client_id: clientId(b.client), source, user_agent: userAgent?.slice(0, 300) ?? null };
+  if (b.direct === true && directEntry(d.config)) {
+    const [play] = await Promise.all([directStart(nodeId, d, b.device), from('drops', 'join_events').insert(started)]);
+    return play;
+  }
   const link = await createDropsLink(nodeId, { purpose: 'onboarding', dropSlug: d.slug, hours: 72 });
   // Todo en una sola vuelta: el token (sin pasar por /a/<código>) y la placa, para mostrarla apenas carga la página.
   const [access] = await Promise.all([
     exchangeCode(link.code),
-    from('drops', 'join_events').insert({ drop_slug: d.slug, event: 'web_start', node_id: nodeId, client_id: clientId(b.client), source, user_agent: userAgent?.slice(0, 300) ?? null }),
+    from('drops', 'join_events').insert(started),
   ]);
   const cfg = (d.config ?? {}) as Record<string, any>;
   const intro = cfg.splash && cfg.splash.mode !== 'none' ? { slug: d.slug, splash: cfg.splash, prize: cfg.reveal?.prize ?? null } : null;
   return { ok: true, url: link.url, code: link.code, token: access.token, intro };
+}
+
+/**
+ * Drop sin placa de inicio y con el perfil intercalado: no hay nada que mostrar antes de la primera carta, así que el
+ * acceso, las cartas y la partida van en la misma respuesta (de a uno eran siete idas y vueltas con la pantalla vacía).
+ */
+async function directStart(nodeId: string, d: DropRow, device: unknown) {
+  const [link, cards, session] = await Promise.all([
+    createDropsLink(nodeId, { purpose: 'drop', dropSlug: d.slug, hours: 72, opened: true }),
+    cardsOf(d.id),
+    (async () => {
+      const node = await nodeOf(nodeId);
+      const { data, error } = await insertSession(node.pseudonym_id, d, device);
+      if (error) throw new Error(`sesión: ${error.message}`);
+      return { node, id: (data as any).id as string };
+    })(),
+  ]);
+  if (!cards.length) throw new HttpError(404, 'no_questions', 'Active drop has no questions for this user');
+  return {
+    ok: true, url: link.url, code: link.code, token: await signToken(env.sessionSecret, link.id, link.hours), intro: null,
+    play: { drop: playableDrop(d, cards, session.node), sessionId: session.id },
+  };
 }
 
 /** Final de un invitado web: el código para reclamar por WhatsApp (uno por partida) y cuánto va a sumar. */
