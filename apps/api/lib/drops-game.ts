@@ -583,6 +583,9 @@ export const cleanReferral = (raw: unknown) => { const s = String(raw ?? '').tri
 /** El Drop que pide el link (/jugar?drop=<slug>), o null. */
 export const cleanDropSlug = (raw: unknown) => { const s = String(raw ?? '').trim().toLowerCase(); return /^[a-z0-9-]{3,80}$/.test(s) ? s : null; };
 
+/** ¿Se puede caer directo en la primera carta? Experiencia sin placa de inicio y con edad, zona y género adentro. */
+export const directEntry = (cfg: any) => Boolean(cfg?.experience?.src) && inlineOnboarding(cfg) && (!cfg?.splash || cfg.splash.mode === 'none');
+
 /** De los Drops en juego (el último publicado primero), el primero que no terminó; si los terminó todos, el último publicado. */
 export function pickDrop<T extends { id: string }>(live: T[], completed: string[]): T | null {
   return live.find((d) => !completed.includes(d.id)) ?? live[0] ?? null;

@@ -10,7 +10,11 @@
 
 import { BrandLoader } from "./brand-loader";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { API_BASE } from "./api-base";
+import { setStandaloneAccessToken } from "./access-context";
+import { setDirectStart, type DirectStart } from "./direct-start";
+import { preloadDrop } from "./enter-drop";
 import type { PrizeConfig, SplashConfig } from "./drop-types";
 
 // Se baja en paralelo con el pedido al servidor.
@@ -22,7 +26,7 @@ const keyOf = (drop: string | null) => (drop ? `brutal_web:${drop}` : "brutal_we
 const KEEP_MS = 70 * 3600_000; // el acceso dura 72 h
 
 type Intro = { slug: string; splash: SplashConfig; prize: PrizeConfig | null };
-type Saved = { url: string; token?: string; intro?: Intro | null; at: number };
+type Saved = { url: string; token?: string; intro?: Intro | null; direct?: boolean; at: number };
 
 function clientId() {
   try {
@@ -49,6 +53,7 @@ function putToken(token: string) {
 }
 
 export default function WebEntry() {
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState<{ intro: Intro | null } | null>(null);
 
@@ -58,6 +63,9 @@ export default function WebEntry() {
     const q = new URLSearchParams(window.location.search);
     const drop = (q.get("drop") ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "") || null;
     const again = q.get("nuevo") ? null : saved(drop);
+    // Drop sin placa: se cae directo en la carta (si ya había empezado, sigue por donde iba).
+    if (drop) preloadDrop(`/x/${drop}/index.html`);
+    if (again?.token && again.direct) { setStandaloneAccessToken(again.token); navigate("/", { replace: true }); return; }
     if (again?.token) { putToken(again.token); setReady({ intro: again.intro ?? null }); return; }
     if (again) { window.location.replace(again.url); return; }
     try {
@@ -69,13 +77,21 @@ export default function WebEntry() {
           ref: q.get("r"),
           source: q.get("utm_campaign") || q.get("de") || q.get("utm_source"),
           client: clientId(),
+          direct: true,
+          device: { userAgent: navigator.userAgent, width: window.innerWidth, height: window.innerHeight },
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.crawler) return; // vista previa de un link (robot): se queda en la pantalla de carga
       if (!res.ok || !data.url) throw new Error(data.message || "No pudimos abrir el Drop. Probá de nuevo.");
-      try { localStorage.setItem(keyOf(drop), JSON.stringify({ url: data.url, token: data.token, intro: data.intro ?? null, at: Date.now() })); } catch {}
+      try { localStorage.setItem(keyOf(drop), JSON.stringify({ url: data.url, token: data.token, intro: data.intro ?? null, direct: Boolean(data.play), at: Date.now() })); } catch {}
       if (!data.token) { window.location.replace(data.url); return; } // API vieja
+      if (data.play?.drop && data.play.sessionId) {
+        setStandaloneAccessToken(data.token);
+        setDirectStart(data.play as DirectStart);
+        navigate("/", { replace: true });
+        return;
+      }
       if (data.intro?.splash?.mode === "image" && data.intro.splash.imageUrl) new Image().src = data.intro.splash.imageUrl;
       putToken(data.token);
       setReady({ intro: data.intro ?? null });

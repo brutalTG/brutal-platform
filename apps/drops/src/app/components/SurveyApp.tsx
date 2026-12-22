@@ -51,6 +51,7 @@ import type { DetectorBudget } from "./voice-question";
 import { fetchActiveDrop, fetchPreviewDrop } from "./drop-api";
 import { AccessNotice } from "./AccessNotice";
 import { API_BASE } from "./api-base";
+import { directDrop } from "./direct-start";
 import {
   captureStandaloneAccessToken,
   getStandaloneAccessToken,
@@ -64,14 +65,14 @@ import {
 type NodeStatus = "loading" | "active" | "pending" | "blocked" | "not_found" | "unknown" | "error" | "segment_denied" | "completed" | "access_required" | "invalid_access";
 
 function useNodeGate() {
-  const [status, setStatus] = useState<NodeStatus>("loading");
+  const [status, setStatus] = useState<NodeStatus>(() => (directDrop() ? "active" : "loading"));
   const [nickname, setNickname] = useState<string | null>(null);
   const [isMinor, setIsMinor] = useState(false);
   const [isTest, setIsTest] = useState(false);
   const checkedRef = useRef(false);
 
   useEffect(() => {
-    if (checkedRef.current) return;
+    if (checkedRef.current || directDrop()) return; // recién creado por /jugar: ya está habilitado
     checkedRef.current = true;
 
     async function checkGate() {
@@ -227,13 +228,13 @@ function NodeGateScreen({ status, nickname }: { status: NodeStatus; nickname: st
 // ============================================================
 
 function useDropLoader() {
-  const [drop, setDrop] = useState<Drop | null>(null);
-  const [source, setSource] = useState<"server" | "preview" | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [drop, setDrop] = useState<Drop | null>(directDrop);
+  const [source, setSource] = useState<"server" | "preview" | null>(() => (directDrop() ? "server" : null));
+  const [loading, setLoading] = useState(() => !directDrop());
   const fetchStarted = useRef(false);
 
   useEffect(() => {
-    if (fetchStarted.current) return;
+    if (fetchStarted.current || directDrop()) return;
     fetchStarted.current = true;
 
     let cancelled = false;

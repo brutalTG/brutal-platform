@@ -15,6 +15,7 @@ import type { UserAnswer } from "./archetype-engine";
 import type { Question } from "./drop-types";
 import { userAuthHeaders } from "./access-context";
 import { API_BASE } from "./api-base";
+import { takeDirectSession } from "./direct-start";
 import { takeAway } from "./latency-tracker";
 
 // ============================================================
@@ -148,7 +149,8 @@ function answerToPayloadFields(answer: UserAnswer, index: number): Record<string
  */
 export async function serverStartSession(dropId: string): Promise<string | null> {
   _dropId = dropId;
-  _sessionId = null;
+  _sessionId = takeDirectSession(dropId);
+  if (_sessionId) { _resumedIndex = 0; return _sessionId; }
 
   try {
     const res = await fetchWithRetry(`${API_BASE}/sessions/start`, {
