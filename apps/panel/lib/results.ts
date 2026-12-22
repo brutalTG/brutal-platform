@@ -17,7 +17,8 @@ export type Obs = {
   observed_at: string;
 };
 
-export type Facts = { age: number | null; is_minor: boolean; gender: string | null; province: string | null; status: string };
+/** drops: cuántos Drops distintos terminó la persona (todos, no solo este): separa a los que vuelven de los que juegan por primera vez. */
+export type Facts = { age: number | null; is_minor: boolean; gender: string | null; province: string | null; status: string; drops?: number };
 
 /** Lo que sabemos de cada pregunta además de la observación (opciones, ítems de una ráfaga, orden, pares de señal). */
 export type StimulusMeta = {
@@ -45,14 +46,22 @@ export type StimulusMeta = {
   labelRight?: string | null;
 };
 
-export type Cut = 'none' | 'edad' | 'genero' | 'zona' | 'menor';
+export type Cut = 'none' | 'edad' | 'genero' | 'zona' | 'menor' | 'drops';
 export const CUTS: { value: Cut; label: string }[] = [
   { value: 'none', label: 'Sin corte' },
   { value: 'edad', label: 'Edad' },
   { value: 'genero', label: 'Género' },
   { value: 'zona', label: 'Zona' },
   { value: 'menor', label: 'Menor / adulto' },
+  { value: 'drops', label: 'Drops jugados' },
 ];
+
+/** Drops terminados: 1 = primera vez, 2, 3 o más. */
+export function dropsBand(n: number | undefined): string {
+  if (!n || n <= 1) return '1 Drop (primera vez)';
+  if (n === 2) return '2 Drops';
+  return '3 o más Drops';
+}
 
 export function ageBand(age: number | null): string {
   if (age == null) return 'Sin dato';
@@ -69,6 +78,7 @@ export function groupOf(f: Facts | undefined, cut: Cut): string {
   if (cut === 'edad') return ageBand(f.age);
   if (cut === 'genero') return f.gender || 'Sin dato';
   if (cut === 'zona') return f.province || 'Sin dato';
+  if (cut === 'drops') return dropsBand(f.drops);
   return f.age == null ? 'Sin dato' : f.is_minor ? 'Menor' : 'Adulto';
 }
 

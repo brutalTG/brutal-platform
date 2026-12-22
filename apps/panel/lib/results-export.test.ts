@@ -44,3 +44,13 @@ test('excel: hojas y un .xlsx válido (zip)', () => {
   const file = xlsx(sheets);
   assert.equal(file.readUInt32LE(0), 0x04034b50);
 });
+
+import { dropsBand, groupOf } from './results.ts';
+test('corte por Drops jugados: primera vez, 2, 3 o más', () => {
+  assert.equal(dropsBand(undefined), '1 Drop (primera vez)');
+  assert.equal(dropsBand(0), '1 Drop (primera vez)');
+  assert.equal(dropsBand(1), '1 Drop (primera vez)');
+  assert.equal(dropsBand(2), '2 Drops');
+  assert.equal(dropsBand(5), '3 o más Drops');
+  assert.equal(groupOf({ age: 20, is_minor: false, gender: 'Mujer', province: 'CABA', status: 'active', drops: 2 }, 'drops'), '2 Drops');
+});
