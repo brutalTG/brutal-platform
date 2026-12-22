@@ -68,7 +68,7 @@ select 'futuro', '¿HASTA DÓNDE LLEGA TU FUTURO?', 'draft', (select id from eco
       'claimNote', 'Tu personaje te llega por WhatsApp cuando reclamás.',
       'prize', coalesce((select config->'reveal'->'prize' from drops.drops where slug = 'dia-de-diciembre'),
         jsonb_build_object('title', 'LOLLAPALOOZA', 'lines', jsonb_build_array('3 ENTRADAS DE 1 DÍA'), 'ticketsPerChance', 100))
-        || jsonb_build_object('drawDate', '20-01-27')))
+        || jsonb_build_object('drawDate', '20-01-27'))
   )
 on conflict (slug) do update set name = excluded.name, config = excluded.config, season_id = excluded.season_id;
 
