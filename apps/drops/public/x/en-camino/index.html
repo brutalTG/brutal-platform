@@ -214,10 +214,6 @@ button:focus-visible,[role=slider]:focus-visible{outline:2px solid var(--lime);o
 .age.sx{height:68px;font-size:21px;justify-content:flex-start;padding:0 22px;border-radius:18px}
 .age.on{background:var(--lime);color:#07080A;border-color:var(--lime);box-shadow:0 0 24px rgba(196,255,61,.4)}
 .age.mn{height:46px;font-size:16px;font-weight:500;letter-spacing:0;color:#C9CCC5}
-.tc{display:flex;align-items:center;gap:12px;text-align:left;font-size:14px;line-height:1.3;color:#C9CCC5;padding:4px 2px}
-.tc .bx{width:26px;height:26px;border-radius:7px;border:1.5px solid rgba(255,255,255,.3);flex:none;display:flex;align-items:center;justify-content:center;transition:all .2s}
-.tc.on .bx{background:var(--lime);border-color:var(--lime)}
-.bases{align-self:flex-start;margin:-8px 0 0 40px;font-size:14px;color:var(--mut);text-decoration:underline;text-underline-offset:3px;padding:4px 0}
 /* Pantallas bajas (el navegador de Instagram en un teléfono chico): todas las opciones tienen que verse sin deslizar,
    si no, las de abajo se eligen menos por estar escondidas. */
 .nw{white-space:nowrap}
@@ -285,12 +281,12 @@ const ico = {
 
 /* ---------- estado ---------- */
 /** n: carta en pantalla (1 a 16); page: 'card' o el dato/corte que va antes; sent: hasta qué carta está contestada. */
-const S = { n: 1, page: 'card', sent: 0, tk: 0, prof: {}, giro: false, terms: false, finished: false, t0: 0, first: null };
+const S = { n: 1, page: 'card', sent: 0, tk: 0, prof: {}, giro: false, finished: false, t0: 0, first: null };
 let L = {}, timers = [], tick = null, fr = null, raf = null;
 const later = (fn, ms) => timers.push(setTimeout(fn, ms));
 const card = () => (S.page === 'card' ? C[S.n - 1] : null);
 const KEY = () => 'brutal_xcamino_' + (BRIDGE.session || 'local');
-const persist = () => { if (!EMBED) return; try { localStorage.setItem(KEY(), JSON.stringify({ sent: S.sent, tk: S.tk, prof: S.prof, giro: S.giro, terms: S.terms, minor: S.minor, finished: S.finished })); } catch (_) {} };
+const persist = () => { if (!EMBED) return; try { localStorage.setItem(KEY(), JSON.stringify({ sent: S.sent, tk: S.tk, prof: S.prof, giro: S.giro, minor: S.minor, finished: S.finished })); } catch (_) {} };
 const loadSaved = () => { if (!EMBED) return null; try { return JSON.parse(localStorage.getItem(KEY()) || 'null'); } catch (_) { return null; } };
 
 /** Primer toque de la carta: de ahí sale la latencia. */
@@ -299,8 +295,7 @@ const touch = () => { if (S.first == null) S.first = Math.round(performance.now(
 function send(answer, data, items) {
   const n = S.n; if (n <= S.sent) return;
   touch(); S.sent = n;
-  const extra = n === 3 && S.terms ? { acepto_bases: true } : {};
-  toHost({ type: 'brutal:scene', n, answer: String(answer), data: Object.assign({ dispositivo: DEV }, extra, data || {}), items: items || undefined, cost: 0, latency_ms: S.first });
+  toHost({ type: 'brutal:scene', n, answer: String(answer), data: Object.assign({ dispositivo: DEV }, data || {}), items: items || undefined, cost: 0, latency_ms: S.first });
   award(10);
   persist();
 }
@@ -510,9 +505,7 @@ const R = {
 };
 const choice = (tag, q, sub, field, opts) => ({ cls: 'tB', html: `${chip(tag)}<h2 class="q" style="font-size:34px;letter-spacing:-1.2px">${q}</h2><p class="hint">${sub}</p><div class="col" style="flex:1 0 auto;justify-content:center;gap:10px">${opts.map((a) => `<button class="age sx${S.prof[field] === a ? ' on' : ''}" data-a="prof" data-f="${field}" data-v="${a}">${a}</button>`).join('')}</div>` });
 const PAGES = {
-  age: () => ({ cls: 'tB', html: `${chip('Antes de seguir')}<h2 class="q" style="font-size:34px;letter-spacing:-1.2px">¿Cuántos años tenés?</h2><p class="hint">Tocá los tuyos.</p><div class="col" style="flex:1 0 auto;justify-content:center;gap:10px"><div class="ages">${Array.from({ length: 18 }, (_, i) => 18 + i).map((a) => `<button class="age${L.age === a ? ' on' : ''}" data-a="age" data-v="${a}">${a}${a === 35 ? '+' : ''}</button>`).join('')}</div><button class="age mn" data-a="minor">Tengo menos de 18</button></div>
-<button class="tc${S.terms ? ' on' : ''}" data-a="terms" role="checkbox" aria-checked="${S.terms}"><span class="bx">${S.terms ? ico.ck : ''}</span><span>Tengo 18 años o más y acepto las bases y condiciones.</span></button><a class="bases" href="/bases" target="_blank" rel="noopener">Leer las bases</a>
-<button class="cta${L.age && S.terms ? '' : ' off'}" data-a="ageok">Seguir</button>` }),
+  age: () => ({ cls: 'tB', html: `${chip('Antes de seguir')}<h2 class="q" style="font-size:34px;letter-spacing:-1.2px">¿Cuántos años tenés?</h2><p class="hint">Tocá los tuyos.</p><div class="col" style="flex:1 0 auto;justify-content:center;gap:10px"><div class="ages">${Array.from({ length: 18 }, (_, i) => 18 + i).map((a) => `<button class="age${L.age === a ? ' on' : ''}" data-a="age" data-v="${a}">${a}${a === 35 ? '+' : ''}</button>`).join('')}</div><button class="age mn" data-a="minor">Tengo menos de 18</button></div>` }),
   zone: () => choice('Un dato rápido', '¿De dónde sos?', 'Para compararte con los de tu zona.', 'zone', ZONES),
   gender: () => choice('Otro dato rápido', '¿Cómo te identificás?', 'Para cortar los resultados. Nada más.', 'gender', GENDERS),
   giro: () => ({ cls: 'tL', html: `<span class="kick">De la carta 10 en adelante</span><div class="cnd" style="font-size:104px;margin:auto 0">Cambio<br>de<br>lugar.</div><p style="margin:0;font-family:Archivo,sans-serif;font-weight:700;font-size:26px;line-height:1.15">Ahora la mochila la tenés vos.</p><button class="cta dk" data-a="giro">Dale</button>` }),
@@ -620,9 +613,7 @@ app.addEventListener('click', (e) => {
     next(1700);
   }
   else if (a === 'pp') pickPair(i);
-  else if (a === 'age') { L.age = Number(b.dataset.v); render(false); }
-  else if (a === 'terms') { S.terms = !S.terms; render(false); }
-  else if (a === 'ageok') { if (L.lock) return; L.lock = 1; S.prof.age = L.age; toHost({ type: 'brutal:profile', field: 'age', value: L.age }); persist(); goCard(S.n); }
+  else if (a === 'age') { if (L.lock) return; L.lock = 1; L.age = S.prof.age = Number(b.dataset.v); toHost({ type: 'brutal:profile', field: 'age', value: L.age }); persist(); render(false); later(() => goCard(S.n), 380); }
   else if (a === 'minor') { S.minor = true; S.page = 'minor'; persist(); render(true); }
   else if (a === 'prof') { if (L.lock) return; L.lock = 1; const f = b.dataset.f, v = b.dataset.v; S.prof[f] = v; toHost({ type: 'brutal:profile', field: f, value: v }); persist(); render(false); later(() => goCard(S.n), 380); }
   else if (a === 'giro') { S.giro = true; persist(); goCard(S.n); }
@@ -633,7 +624,7 @@ function fit() { const ph = document.getElementById('phone'); ph.style.transform
 addEventListener('resize', fit); fit();
 function start() {
   const saved = loadSaved();
-  if (saved) Object.assign(S, { sent: saved.sent || 0, tk: saved.tk || 0, prof: saved.prof || {}, giro: !!saved.giro, terms: !!saved.terms, minor: !!saved.minor, finished: !!saved.finished });
+  if (saved) Object.assign(S, { sent: saved.sent || 0, tk: saved.tk || 0, prof: saved.prof || {}, giro: !!saved.giro, minor: !!saved.minor, finished: !!saved.finished });
   // Retoma: lo guardado de esta partida o, si cambió de teléfono, lo que el servidor ya tiene.
   if ((BRIDGE.from || 0) > S.sent) { S.tk += (BRIDGE.from - S.sent) * 10; S.sent = BRIDGE.from; }
   if (S.minor) { S.page = 'minor'; render(true); return; }
