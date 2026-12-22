@@ -6,7 +6,7 @@ import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
 import { isCrawler, ageGate, inlineOnboarding, profileNeed, profileUpdate,
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
-  resolveReward, sceneTickets, sessionMultiplier, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
+  resolveReward, sceneTickets, sessionMultiplier, cleanDropSlug, pickDrop, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
 import { countFillers, parseAnswer } from './game';
 import { db } from './db';
@@ -41,7 +41,8 @@ function accessOf(link: any): Access {
   const destination = (['onboarding', 'drop', 'profile'].includes(link.target_type) ? link.target_type : link.purpose === 'onboarding' ? 'onboarding' : 'drop') as Access['destination'];
   return {
     linkId: link.id, nodeId: link.node_id, purpose: destination === 'onboarding' ? 'onboarding' : 'drop', destination,
-    dropSlug: link.target_type === 'drop' ? link.target_id ?? null : null, expiresAt: link.expires_at, test: link.purpose === 'test',
+    // El link del onboarding también puede venir atado a un Drop (con dos en juego, cada anuncio lleva al suyo).
+    dropSlug: ['drop', 'onboarding'].includes(link.target_type) ? link.target_id ?? null : null, expiresAt: link.expires_at, test: link.purpose === 'test',
   };
 }
 
@@ -162,7 +163,27 @@ async function dropFor(a: Access): Promise<DropRow | null> {
   if (a.dropSlug) q = q.eq('slug', a.dropSlug);
   if (!(a.test && a.dropSlug)) q = q.eq('status', 'live');
   const rows = await must(q.order('published_at', { ascending: false, nullsFirst: false }).limit(1), 'drop') as DropRow[];
+  // El link del onboarding quedó atado a un Drop que ya cerró: sigue con el último publicado.
+  if (!rows[0] && a.dropSlug && a.purpose === 'onboarding') return dropFor({ ...a, dropSlug: null });
   return rows[0] ?? null;
+}
+
+/** Los Drops en juego (puede haber más de uno), el último publicado primero. */
+async function liveDrops(): Promise<DropRow[]> {
+  return must(from('drops', 'drops').select('id, slug, name, status, config, version, study_id, season_id, published_at')
+    .eq('status', 'live').order('published_at', { ascending: false, nullsFirst: false }), 'drops en juego') as Promise<DropRow[]>;
+}
+
+/**
+ * Qué Drop le toca a alguien que entra sin elegir uno (el bot, el onboarding): el último publicado que no terminó.
+ * Si ya jugó todos, el último. null si no hay ninguno en juego.
+ */
+export async function dropForNode(nodeId: string): Promise<DropRow | null> {
+  const live = await liveDrops();
+  if (live.length < 2) return live[0] ?? null;
+  const ps = await must(from('core', 'node_pseudonyms').select('pseudonym_id').eq('node_id', nodeId).single(), 'seudónimo') as { pseudonym_id: string };
+  const done = await must(from('drops', 'sessions').select('drop_id').eq('pseudonym_id', ps.pseudonym_id).eq('status', 'completed').in('drop_id', live.map((d) => d.id)), 'partidas') as { drop_id: string }[];
+  return pickDrop(live, done.map((x) => x.drop_id));
 }
 
 async function cardsOf(dropId: string): Promise<DQ[]> {
@@ -253,7 +274,7 @@ function playableDrop(d: DropRow, cards: DQ[], node: Node) {
     reveal: cfg.reveal ?? { title: '', description: '', archetypes: [] },
     ...(cfg.splash ? { splash: cfg.splash } : {}),
     // Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas.
-    ...(cfg.experience?.src ? { experience: { src: String(cfg.experience.src) } } : {}),
+    ...(cfg.experience?.src ? { experience: { src: String(cfg.experience.src), ...(/^#[0-9a-f]{6}$/i.test(cfg.experience.background ?? '') ? { background: cfg.experience.background } : {}) } } : {}),
     // Onboarding intercalado: qué datos del perfil pregunta el Drop entre escenas (a los nodos de WhatsApp, nada).
     ...(inlineOnboarding(cfg) ? { profileNeed: profileNeed(node) } : {}),
     // La edad ya cargada: la experiencia la usa en el texto (Drop 04: "terminás de pagar a los…") sin volver a preguntarla.
@@ -263,7 +284,7 @@ function playableDrop(d: DropRow, cards: DQ[], node: Node) {
       const q = c.questions;
       const base = q.format === 'market' ? marketContent(q.content ?? {}, cards) : (q.content ?? {});
       // El club simulado y la referencia interna no viajan al teléfono.
-      const { profileEnrichment: _p, minorReward: _m, reward: _r, sim: _s, simPlayers: _sp, prices: _pr, stakes: _st, volume: _v, outcomes: _o, ref: _rf, refQuestionId: _rq, ...content } = base;
+      const { profileEnrichment: _p, minorReward: _m, reward: _r, sim: _s, simPlayers: _sp, prices: _pr, stakes: _st, volume: _v, outcomes: _o, ref: _rf, refQuestionId: _rq, bonus: _b, ...content } = base;
       const reward = displayReward(resolveReward(rewardOf(c), node.is_minor));
       return {
         questionId: q.id,
@@ -562,12 +583,16 @@ export async function claimDrop(a: Access, body: { dropId?: string; drop_id?: st
 
 // ---------- Entrada web desde anuncios ----------
 /** Alguien llega desde un anuncio (o el link de un amigo): nodo invitado sin teléfono y link al onboarding. */
-export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown }, userAgent?: string | null) {
+export async function webStart(b: { ref?: unknown; source?: unknown; client?: unknown; drop?: unknown }, userAgent?: string | null) {
   // La vista previa de un link (Facebook, WhatsApp…) no es una persona: no crea nodo ni entra al embudo.
   if (isCrawler(userAgent)) return { ok: true, crawler: true };
-  const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
-  if (!d) throw new HttpError(410, 'no_drop', 'Ahora no hay ningún Drop en juego. Volvé en unos días.');
   const ref = cleanReferral(b.ref);
+  // /jugar?drop=<slug>: el anuncio elige el Drop. Sin eso, el último publicado. Si el que pide ya cerró, el link de un
+  // amigo sigue con el que está en juego; un anuncio no, porque prometió otra cosa.
+  const live = await liveDrops();
+  const wanted = cleanDropSlug(b.drop);
+  const d = (wanted ? live.find((x) => x.slug === wanted) : null) ?? (wanted && !ref ? null : live[0]) ?? null;
+  if (!d) throw new HttpError(410, 'no_drop', wanted && live.length ? 'Este Drop ya cerró.' : 'Ahora no hay ningún Drop en juego. Volvé en unos días.');
   const referrer = ref ? await must(from('core', 'nodes').select('id').eq('referral_code', ref).maybeSingle(), 'invitó') as { id: string } | null : null;
   const source = cleanSource(b.source) ?? (referrer ? 'amigo' : null);
   let nodeId: string | null = null;
@@ -579,7 +604,7 @@ export async function webStart(b: { ref?: unknown; source?: unknown; client?: un
     else if (!/duplicate/i.test(error.message)) throw new Error(`nodo web: ${error.message}`);
   }
   if (!nodeId) throw new Error('nodo web: no se pudo crear');
-  const link = await createDropsLink(nodeId, { purpose: 'onboarding', hours: 72 });
+  const link = await createDropsLink(nodeId, { purpose: 'onboarding', dropSlug: d.slug, hours: 72 });
   // Todo en una sola vuelta: el token (sin pasar por /a/<código>) y la placa, para mostrarla apenas carga la página.
   const [access] = await Promise.all([
     exchangeCode(link.code),
@@ -632,7 +657,8 @@ async function ensureReferralCode(nodeId: string) {
 /** Chat con el bot (el botón de la pantalla final para quien ya tiene WhatsApp). */
 const botUrl = () => (env.watiChannel ? whatsappUrl(env.watiChannel, 'RANKING') : null);
 
-const inviteUrl = (code: string) => `${env.dropsOrigin}/jugar?r=${code}`;
+/** El link para invitar lleva al mismo Drop que jugó. */
+const inviteUrl = (code: string, slug: string) => `${env.dropsOrigin}/jugar?drop=${slug}&r=${code}`;
 
 /**
  * Llegó un código por WhatsApp. El invitado web toma ese número (o se une al nodo que ya lo tenía),
@@ -663,7 +689,7 @@ export async function claimWebTickets(phone: string, code: string): Promise<{ no
     const season = await activeSeasonId(d);
     const me = season ? await must(from('economy', 'season_ranking').select('tickets').eq('season_id', season).eq('node_id', nodeId).maybeSingle(), 'tickets') as any : null;
     const nick = (await must(from('core', 'nodes').select('nickname').eq('id', nodeId).single(), 'apodo') as any).nickname as string | null;
-    return { nickname: nick, tickets: Math.max(0, Math.round(Number(me?.tickets) || 0)), prize: prizeInfo(d.config), inviteUrl: inviteUrl(ref), referralTickets: REFERRAL_TICKETS };
+    return { nickname: nick, tickets: Math.max(0, Math.round(Number(me?.tickets) || 0)), prize: prizeInfo(d.config), inviteUrl: inviteUrl(ref, d.slug), referralTickets: REFERRAL_TICKETS };
   };
   if (claim.claimed_at) {
     if (byPhone && byPhone.id === claim.claimed_node_id) return { nodeId: byPhone.id, reply: { status: 'already_yours', ...(await holder(byPhone.id)) }, profile: await sessionProfile(claim.session_id, d.config).catch(() => null) };
@@ -682,16 +708,19 @@ export async function claimWebTickets(phone: string, code: string): Promise<{ no
     // El número ya estaba: su partida web pasa a ese nodo, salvo que ya haya jugado este Drop.
     targetId = byPhone.id;
     const target = await nodeOf(targetId);
-    const guestPs = (await must(from('core', 'node_pseudonyms').select('pseudonym_id').eq('node_id', guest.id).single(), 'seudónimo') as any).pseudonym_id;
     const theirs = await must(from('drops', 'sessions').select('id, status').eq('pseudonym_id', target.pseudonym_id).eq('drop_id', d.id).maybeSingle(), 'sesión previa') as { id: string; status: string } | null;
     if (theirs?.status === 'completed') {
       await from('drops', 'web_claims').update({ claimed_at: now, claimed_node_id: targetId, tickets: 0 }).eq('code', code);
       return { nodeId: targetId, reply: { status: 'already_played' } };
     }
-    if (!theirs) {
-      await must(from('drops', 'sessions').update({ pseudonym_id: target.pseudonym_id }).eq('id', claim.session_id), 'mover partida');
-      await from('signal', 'observations').update({ pseudonym_id: target.pseudonym_id }).eq('pseudonym_id', guestPs);
+    // Si con el link del bot había abierto este mismo Drop sin terminarlo, vale la partida que terminó: la otra se retira y
+    // sus respuestas quedan excluidas. Si no, contaría dos veces y podría jugarlo y cobrarlo de nuevo.
+    if (theirs) {
+      await must(from('signal', 'observations').update({ quality: 'excluded', quality_note: 'Partida sin terminar: después terminó este Drop por la web.' }).eq('session_id', theirs.id), 'apartar respuestas');
+      await must(from('drops', 'sessions').delete().eq('id', theirs.id).neq('status', 'completed'), 'retirar partida sin terminar');
     }
+    // Las respuestas no se reescriben (la base no deja cambiarles el seudónimo): el panel las lee del dueño de la partida.
+    await must(from('drops', 'sessions').update({ pseudonym_id: target.pseudonym_id }).eq('id', claim.session_id), 'mover partida');
     const fill: Record<string, unknown> = {};
     for (const k of ['nickname', 'birth_date', 'gender', 'province', 'city']) if (guest[k] && !(target as any)[k]) fill[k] = guest[k];
     const prev = await must(from('core', 'nodes').select('referred_by').eq('id', targetId).single(), 'invitó') as any;
@@ -784,8 +813,8 @@ export async function leaderboard(limit = 20) {
 }
 
 // ---------- Onboarding ----------
-async function nextAfterOnboarding(node: Node) {
-  const d = await dropFor({ linkId: '', nodeId: node.id, purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
+async function nextAfterOnboarding(node: Node, a: Access) {
+  const d = a.dropSlug ? await dropFor(a) : await dropForNode(node.id);
   if (!d || !ageGate(d.config, node.age)) return { nextAction: 'waitlist', dropUrl: null, dropId: null, dropName: null };
   const s = await sessionOf(node.pseudonym_id, d.id);
   if (s?.claimed_at) return { nextAction: 'waitlist', dropUrl: null, dropId: null, dropName: null };
@@ -800,24 +829,20 @@ async function onboardingTexts() {
   return (data as any)?.config?.onboarding ?? null;
 }
 
-/** Lo que se sortea en el Drop en juego (para el bot). */
 /**
  * El personaje de la partida terminada de este nodo en el Drop en juego, si el Drop lo manda como imagen
  * (Drop 04). Para los que ya tenían WhatsApp: no mandan código, el botón final les abre el chat con el bot.
  */
 export async function liveProfileFor(nodeId: string): Promise<{ profile: Drop04Profile; nickname: string | null } | null> {
-  const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
-  if (!d || !(d.config as any)?.profileImage?.label) return null;
+  const withImage = (await liveDrops()).filter((d) => (d.config as any)?.profileImage?.label);
+  if (!withImage.length) return null;
   const node = await nodeOf(nodeId);
-  const s = await must(from('drops', 'sessions').select('id').eq('pseudonym_id', node.pseudonym_id).eq('drop_id', d.id).eq('status', 'completed').maybeSingle(), 'partida') as { id: string } | null;
-  if (!s) return null;
-  const profile = await sessionProfile(s.id, d.config);
-  return profile ? { profile, nickname: node.nickname } : null;
-}
-
-export async function livePrize() {
-  const d = await dropFor({ linkId: '', nodeId: '', purpose: 'drop', destination: 'drop', dropSlug: null, expiresAt: '', test: false });
-  return d ? prizeInfo(d.config as any) : null;
+  for (const d of withImage) {
+    const s = await must(from('drops', 'sessions').select('id').eq('pseudonym_id', node.pseudonym_id).eq('drop_id', d.id).eq('status', 'completed').maybeSingle(), 'partida') as { id: string } | null;
+    const profile = s ? await sessionProfile(s.id, d.config) : null;
+    if (profile) return { profile, nickname: node.nickname };
+  }
+  return null;
 }
 
 /** La placa de entrada del Drop que va a jugar: se muestra antes del onboarding. */
@@ -854,7 +879,7 @@ export async function applyInit(a: Access) {
   const [node, onboarding, hints] = await Promise.all([nodeOf(a.nodeId), onboardingTexts(), liveDropHints(a)]);
   const base = { ok: true, nodeId: node.id, status: node.status, onboardingStep: onboarded(node) ? 100 : 0, referralCode: null, onboarding, single: hints.single, experience: hints.experience };
   // Con el onboarding intercalado se entra directo al Drop: edad, género y zona se preguntan adentro.
-  if ((onboarded(node) || hints.inline) && playable(node, a.test)) return { ...base, inline: hints.inline, intro: hints.inline ? await introFor(a).catch(() => null) : undefined, ...(await nextAfterOnboarding(node)) };
+  if ((onboarded(node) || hints.inline) && playable(node, a.test)) return { ...base, inline: hints.inline, intro: hints.inline ? await introFor(a).catch(() => null) : undefined, ...(await nextAfterOnboarding(node, a)) };
   return { ...base, nextAction: 'onboarding', dropUrl: null, dropId: null, dropName: null, intro: await introFor(a).catch(() => null) };
 }
 
@@ -882,7 +907,7 @@ export async function apply(a: Access, b: Record<string, any>) {
   });
   const fresh = await nodeOf(node.id);
   await from('drops', 'funnel_events').upsert({ node_id: node.id, step: 'onb_done', detail: '' }, { onConflict: 'node_id,step,detail', ignoreDuplicates: true });
-  const next = await nextAfterOnboarding(fresh);
+  const next = await nextAfterOnboarding(fresh, a);
   return { ok: true, applicationId: node.id, referralCode: null, queuePosition: 0, whatsappNoticeStatus: null, ...next, dropAccessExpiresAt: null };
 }
 

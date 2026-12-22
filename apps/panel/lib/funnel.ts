@@ -8,6 +8,7 @@
 // ============================================================
 
 import { from } from './db';
+import { ofDrop } from './funnel-drop';
 
 export type FunnelWindow = '1h' | 'hoy' | 'ayer' | 'hoy_ayer' | '7d' | 'todo';
 /** Experimentos (Drops) para elegir en el embudo: el que está en juego primero. */
@@ -104,6 +105,16 @@ async function chunked<T>(ids: string[], size: number, fn: (part: string[]) => P
   return out;
 }
 
+/** Saca a los que entraron por otro Drop: su link era de otro o solo jugaron otro. Sin ningún dato (recién escribió al bot), queda. */
+async function onlyOfDrop<T extends { id: string }>(nodes: T[], drop: { id: string; slug: string }): Promise<T[]> {
+  const ids = nodes.map((n) => n.id);
+  const starts = await chunked(ids, 200, async (part) => ((await from('drops', 'join_events').select('node_id, drop_slug').eq('event', 'web_start').in('node_id', part)).data ?? []) as { node_id: string; drop_slug: string }[]);
+  const ps = await chunked(ids, 200, async (part) => ((await from('core', 'node_pseudonyms').select('node_id, pseudonym_id').in('node_id', part)).data ?? []) as { node_id: string; pseudonym_id: string }[]);
+  const nodeOf = new Map(ps.map((p) => [p.pseudonym_id, p.node_id]));
+  const plays = await chunked(ps.map((p) => p.pseudonym_id), 200, async (part) => ((await from('drops', 'sessions').select('pseudonym_id, drop_id').in('pseudonym_id', part)).data ?? []) as { pseudonym_id: string; drop_id: string }[]);
+  return ofDrop(nodes, drop, starts, plays.map((p) => ({ node_id: nodeOf.get(p.pseudonym_id) ?? '', drop_id: p.drop_id })));
+}
+
 /**
  * Embudo de un experimento (Drop): la gente nueva que llegó mientras ese Drop estaba en juego, dentro de la ventana
  * elegida. Así hoy y ayer no mezclan a los que entraron por un Drop con los que entraron por el siguiente.
@@ -134,7 +145,9 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
     if (until) q = q.lt('created_at', until);
     const { data: nodesRaw, error } = await q.order('created_at').limit(5000);
     if (error) return { ...empty, error: error.message };
-    const nodes = (nodesRaw ?? []) as { id: string; acquisition_channel: string | null; nickname: string | null; created_at: string; birth_date: string | null; gender: string | null; province: string | null }[];
+    const everyone = (nodesRaw ?? []) as { id: string; acquisition_channel: string | null; nickname: string | null; created_at: string; birth_date: string | null; gender: string | null; province: string | null }[];
+    // Con más de un Drop en juego, cada persona cuenta en el que abrió (el link del anuncio lo dice) o en el que jugó.
+    const nodes = drop ? await onlyOfDrop(everyone, drop) : everyone;
     const ids = nodes.map((n) => n.id);
     if (!ids.length) return empty;
 
@@ -216,14 +229,16 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
       const startedReal = real.filter((n) => sessByNode.has(n.id));
       const sessOf = (n: (typeof nodes)[number]) => sessByNode.get(n.id);
       const gone = (n: (typeof nodes)[number]) => { const x = sessOf(n); return Boolean(x && x.status !== 'completed' && !recent(lastAnswer.get(x.id) ?? x.started_at, 10)); };
+      // Antes de qué escena va cada dato: lo dice el Drop (config.onboarding.before); sin eso, como en el Drop 03.
+      const before = { age: 3, zone: 7, gender: 11, ...(drop?.config?.onboarding?.before ?? {}) } as Record<string, number>;
       const row = (step: string, label: string, ok: (n: (typeof nodes)[number]) => boolean, before: number) => ({
         step, label, reached: startedReal.filter((n) => ok(n) || Number(sessOf(n)?.position ?? 0) >= before).length,
         leftHere: startedReal.filter((n) => !ok(n) && gone(n) && Number(sessOf(n)?.position ?? 0) === before).length,
       });
       onboardingDrop = [
-        row('age', 'Edad (antes de la escena 3)', (n) => Boolean(n.birth_date), 2),
-        row('zone', 'Zona (antes de la escena 7)', (n) => Boolean(n.province), 6),
-        row('gender', 'Género (antes de la escena 11)', (n) => Boolean(n.gender), 10),
+        row('age', `Edad (antes de la escena ${before.age})`, (n) => Boolean(n.birth_date), before.age - 1),
+        row('zone', `Zona (antes de la escena ${before.zone})`, (n) => Boolean(n.province), before.zone - 1),
+        row('gender', `Género (antes de la escena ${before.gender})`, (n) => Boolean(n.gender), before.gender - 1),
       ];
     }
 

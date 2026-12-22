@@ -89,7 +89,7 @@ export function FinalScreen({ prize, tickets, onClaim, webClaim, botUrl, dropKey
           ) : (
             <a
               href={state === "ready" && url ? url : undefined}
-              onClick={() => { hapticHeavy(); if (dropKey && state === "ready" && url) metaEvent("Contact", dropKey); }}
+              onClick={() => { hapticHeavy(); if (dropKey && state === "ready" && url) metaEvent("Contact", dropKey, { content_name: dropKey }); }}
               aria-disabled={state !== "ready" || !url}
               className="w-full h-[78px] rounded-full flex items-center justify-center font-['Roboto'] font-black text-[22px] text-black select-none active:scale-[0.98] transition-opacity"
               style={{ backgroundColor: YELLOW, opacity: state === "ready" && url ? 1 : 0.5 }}

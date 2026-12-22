@@ -191,9 +191,31 @@ export function sceneCost(content: Record<string, any>, raw: unknown): number {
   return cost;
 }
 
-/** Tickets que deja la escena: lo que paga la carta menos lo que puso. Puede ser negativo. */
+/**
+ * Tickets extra por jugar bien una escena (content.bonus), calculados acá con lo que contestó: el teléfono no los manda.
+ *  · { type: 'quiz', key: { ítem: respuesta correcta }, each }  → tantos por cada acierto;
+ *  · { type: 'target', target, tiers: [{ within, tickets }] }   → según qué tan cerca quedó data.value.
+ */
+export function sceneBonus(content: Record<string, any>, scene: SceneAnswer | null | undefined): number {
+  const b = content?.bonus;
+  if (!b || typeof b !== 'object' || !scene) return 0;
+  const whole = (n: unknown) => (Number.isInteger(n) && (n as number) > 0 ? (n as number) : 0);
+  if (b.type === 'quiz' && b.key && typeof b.key === 'object') {
+    const got = new Map(sceneItems(scene.items).map((x) => [x.item, x.respuesta]));
+    return Object.entries(b.key).filter(([item, right]) => got.get(item) === right).length * whole(b.each);
+  }
+  if (b.type === 'target' && Array.isArray(b.tiers)) {
+    const v = (scene.data as any)?.value;
+    if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+    const off = Math.abs(v - Number(b.target));
+    return Math.max(0, ...b.tiers.filter((t: any) => off <= Number(t?.within)).map((t: any) => whole(t?.tickets)));
+  }
+  return 0;
+}
+
+/** Tickets que deja la escena: lo que paga la carta, más lo que ganó jugando, menos lo que puso. Puede ser negativo. */
 export function sceneTickets(base: number, content: Record<string, any>, scene: SceneAnswer | null | undefined) {
-  return Math.round(Number(base) || 0) - sceneCost(content, scene?.cost);
+  return Math.round(Number(base) || 0) + sceneBonus(content, scene) - sceneCost(content, scene?.cost);
 }
 
 function sceneObservation(content: Record<string, any>, b: AnswerBody) {
@@ -206,6 +228,8 @@ function sceneObservation(content: Record<string, any>, b: AnswerBody) {
   const value: Record<string, unknown> = { scene: Number(content?.scene) || null, ...(data ?? {}), ...(cost ? { cost } : {}) };
   // Con ítems, el panel los muestra como una ráfaga (una respuesta por ítem).
   if (items.length) { value.items = items; value.choices = items.map((i) => i.respuesta); }
+  // Una escena de ordenar (data.order): queda como ranking, así el panel muestra la posición promedio de cada opción.
+  if (Array.isArray(data?.order) && data.order.length > 1 && data.order.every((x) => typeof x === 'string')) return { kind: 'ranking', value, text: data.order.join(' > '), number: null };
   const num = typeof data?.value === 'number' ? data.value : null;
   return { kind: num !== null ? 'scale' : 'choice', value, text: items.length ? null : text, number: num };
 }
@@ -556,6 +580,14 @@ export function newReferralCode(rand: () => number = Math.random) {
 }
 export const cleanReferral = (raw: unknown) => { const s = String(raw ?? '').trim().toLowerCase(); return /^[a-z0-9]{6}$/.test(s) ? s : null; };
 
+/** El Drop que pide el link (/jugar?drop=<slug>), o null. */
+export const cleanDropSlug = (raw: unknown) => { const s = String(raw ?? '').trim().toLowerCase(); return /^[a-z0-9-]{3,80}$/.test(s) ? s : null; };
+
+/** De los Drops en juego (el último publicado primero), el primero que no terminó; si los terminó todos, el último publicado. */
+export function pickDrop<T extends { id: string }>(live: T[], completed: string[]): T | null {
+  return live.find((d) => !completed.includes(d.id)) ?? live[0] ?? null;
+}
+
 /** Canal de adquisición de un invitado web: "ads:<campaña>" o "web". */
 export const webChannel = (source: string | null) => (source ? `ads:${source}`.slice(0, 60) : 'web');
 
@@ -606,7 +638,8 @@ export function shareUrl(inviteUrl: string) {
   try {
     const u = new URL(inviteUrl);
     const r = u.searchParams.get('r');
-    return r ? `${u.origin}/compartir?r=${encodeURIComponent(r)}` : inviteUrl;
+    const drop = u.searchParams.get('drop');
+    return r ? `${u.origin}/compartir?${drop ? `drop=${encodeURIComponent(drop)}&` : ''}r=${encodeURIComponent(r)}` : inviteUrl;
   } catch {
     return inviteUrl;
   }

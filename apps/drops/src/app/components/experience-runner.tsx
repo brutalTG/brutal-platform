@@ -37,7 +37,7 @@ import { getStandaloneAccessToken } from "./access-context";
 
 type SceneMsg = { type: "brutal:scene"; n: number; answer?: string; data?: Record<string, unknown>; items?: unknown[]; cost?: number; latency_ms?: number | null };
 
-export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?: { src: string } }; isTest: boolean }) {
+export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [session, setSession] = useState<string | null>(null);
   const [startError, setStartError] = useState(false);
@@ -64,6 +64,11 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
     });
     return () => { alive = false; };
   }, [drop.id]);
+
+  // Drop sin placa de inicio: el ViewContent del Pixel sale al ver la primera carta (con placa ya salió ahí, y no se repite).
+  useEffect(() => {
+    if (session && !isTest) metaEvent("ViewContent", drop.id, { content_name: drop.id });
+  }, [session, isTest, drop.id]);
 
   const post = useCallback((msg: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage(msg, window.location.origin);
@@ -98,7 +103,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
       if (m?.type === "brutal:profile") {
         // Edad, zona o género contestados entre escenas: se guardan en el perfil. Con los tres, el onboarding está hecho.
         saveProfileField(String(m.field), m.value).then((complete) => {
-          if (complete && !isTest && !registered.current) { registered.current = true; metaEvent("CompleteRegistration", "onboarding"); }
+          if (complete && !isTest && !registered.current) { registered.current = true; metaEvent("CompleteRegistration", drop.id, { content_name: drop.id }); }
         });
         return;
       }
@@ -174,7 +179,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop & { experience?:
         src={drop.experience.src}
         title={drop.name}
         className="fixed inset-0 w-full border-0"
-        style={{ height: "100dvh", background: "#F3EFE7" }}
+        style={{ height: "100dvh", background: drop.experience.background ?? "#F3EFE7" }}
         allow="clipboard-write; vibrate"
       />
       {!session && <BrandLoader label="Armando tu Drop" />}

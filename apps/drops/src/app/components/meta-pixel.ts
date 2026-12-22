@@ -3,10 +3,11 @@
 // ============================================================
 // El código base (PageView) está en index.html y solo carga en drops.brutal.lat (no en test).
 // Eventos, en orden del embudo:
-//   ViewContent           vio la placa del Drop
-//   CompleteRegistration  terminó el onboarding
+//   ViewContent           vio la placa del Drop (o la primera carta, si no tiene placa)
+//   CompleteRegistration  terminó el onboarding (o completó edad, zona y género adentro del Drop)
 //   Lead                  terminó el Drop (llegó a la pantalla final)  ← el objetivo de las campañas
 //   Contact               tocó "Reclamá tus tickets" (abre WhatsApp)
+// Todos llevan content_name = slug del Drop: con dos Drops en juego, cada campaña optimiza por los suyos.
 // Cada evento sale una sola vez por persona y Drop en este teléfono, así recargar no infla los números.
 // ============================================================
 

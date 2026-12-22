@@ -11,6 +11,7 @@ import {
   removeQuestion as removeQuestionAction,
   saveDrop as saveDropAction,
   removeDrop as removeDropAction,
+  closeDrop as closeDropAction,
   publishDrop as publishDropAction,
   publishDropChanges as publishDropChangesAction,
   discardDropChanges as discardDropChangesAction,
@@ -272,17 +273,26 @@ export function duplicateDrop(id: string): PanelDrop | null {
 /** Solo cambia la vista. Lo publica de verdad publishDropNow. */
 export function activateDrop(id: string): PanelDrop | null {
   if (!drops.some((d) => d.id === id)) return null;
-  drops = drops.map((d) => (d.id === id ? { ...d, status: "active" } : d.status === "active" ? { ...d, status: "archived" } : d));
+  drops = drops.map((d) => (d.id === id ? { ...d, status: "active" } : d));
   return drops.find((d) => d.id === id)!;
 }
 
-/** Espera que se guarde todo lo pendiente y publica el Drop: pasa a ser el que juegan todos. */
+/** Espera que se guarde todo lo pendiente y publica el Drop. Los que ya estaban en juego siguen abiertos. */
 export async function publishDropNow(id: string): Promise<boolean> {
   const r = await enqueue(null, () => publishDropAction(id));
   if (!r?.ok) return false;
   const at = (r as any).publishedAt ?? now();
   const sv = (r as any).serverVersion;
-  drops = drops.map((d) => (d.id === id ? { ...d, status: "active", lastPublishedAt: at, ...(sv ? { serverVersion: sv } : {}) } : d.status === "active" ? { ...d, status: "archived" } : d));
+  drops = drops.map((d) => (d.id === id ? { ...d, status: "active", lastPublishedAt: at, ...(sv ? { serverVersion: sv } : {}) } : d));
+  return true;
+}
+
+/** Cierra un Drop en juego. Los demás siguen. */
+export async function closeDropNow(id: string): Promise<boolean> {
+  const r = await enqueue(null, () => closeDropAction(id));
+  if (!r?.ok) return false;
+  const sv = (r as any).serverVersion;
+  drops = drops.map((d) => (d.id === id ? { ...d, status: "archived", pendingChanges: false, ...(sv ? { serverVersion: sv } : {}) } : d));
   return true;
 }
 
