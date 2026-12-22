@@ -60,9 +60,8 @@ select 'futuro', '¿HASTA DÓNDE LLEGA TU FUTURO?', 'draft', (select id from eco
     'onboarding', jsonb_build_object('mode', 'inline', 'before', jsonb_build_object('age', 6, 'zone', 7, 'gender', 12)),
     'profileImage', jsonb_build_object('label', 'd04-15-perfil'),
     'join', jsonb_build_object('code', 'futuro', 'open', false, 'max', 500),
-    'splash', coalesce(
-      (select config->'splash' from drops.drops where slug = 'dia-de-diciembre') || jsonb_build_object('staticLines', jsonb_build_array('> DROP 04', '> ¿Hasta dónde llega tu futuro?', '> 14 cartas · 3 minutos')),
-      jsonb_build_object('mode', 'none', 'buttonText', 'ENTRO', 'staticLines', jsonb_build_array('> DROP 04', '> ¿Hasta dónde llega tu futuro?'), 'typewriterLines', jsonb_build_array())),
+    -- Sin placa de inicio: del anuncio se cae directo en la primera carta (como En camino).
+    'splash', jsonb_build_object('mode', 'none', 'buttonText', 'ENTRO', 'staticLines', jsonb_build_array(), 'typewriterLines', jsonb_build_array()),
     'reveal', jsonb_build_object(
       'label', '¿Hasta dónde llega tu futuro?', 'title', '', 'description', '', 'archetypes', jsonb_build_array(),
       'claimNote', 'Tu personaje te llega por WhatsApp cuando reclamás.',
