@@ -216,7 +216,7 @@ export async function discardDropChanges(id: string): Promise<(Saved & { drop?: 
   return { ok: true, drop: rowToDrop(r, c ?? []) };
 }
 
-/** Publicar: queda como el Drop que juegan todos. El que estaba publicado se cierra. */
+/** Publicar: el Drop queda en juego. Los que ya estaban siguen abiertos (cada anuncio lleva al suyo); para cerrar uno, closeDrop. */
 export async function publishDrop(id: string): Promise<Saved & { publishedAt?: string; serverVersion?: string }> {
   if (!UUID.test(id)) return fail('Drop inválido.');
   const { data: d } = await from('drops', 'drops').select('id, name, version, status').eq('id', id).maybeSingle();
@@ -224,13 +224,24 @@ export async function publishDrop(id: string): Promise<Saved & { publishedAt?: s
   const { count } = await from('drops', 'drop_questions').select('question_id', { count: 'exact', head: true }).eq('drop_id', id).eq('enabled', true);
   if (!count) return fail('El Drop no tiene cartas activas.');
   const now = new Date().toISOString();
-  await from('drops', 'drops').update({ status: 'closed', closes_at: now }).eq('status', 'live').neq('id', id);
   const { error } = await from('drops', 'drops').update({ status: 'live', published_at: now, version: Number((d as any).version) + ((d as any).status === 'live' ? 1 : 0), closes_at: null }).eq('id', id);
   if (error) return fail(error);
   await audit('publicó un Drop', 'drop', id, { name: (d as any).name });
   revalidatePath('/experimentos');
   const { data: after } = await from('drops', 'drops').select('updated_at').eq('id', id).maybeSingle();
   return { ok: true, publishedAt: now, serverVersion: (after as any)?.updated_at };
+}
+
+/** Cerrar un Drop en juego: no entra nadie más. Lo jugado queda, y se puede volver a publicar. */
+export async function closeDrop(id: string): Promise<Saved & { serverVersion?: string }> {
+  if (!UUID.test(id)) return fail('Drop inválido.');
+  const { data, error } = await from('drops', 'drops').update({ status: 'closed', closes_at: new Date().toISOString() }).eq('id', id).eq('status', 'live').select('name, updated_at').maybeSingle();
+  if (error) return fail(error);
+  if (!data) return fail('Ese Drop no está en juego.');
+  await from('drops', 'drop_drafts').delete().eq('drop_id', id);
+  await audit('cerró un Drop', 'drop', id, { name: (data as any).name });
+  revalidatePath('/experimentos');
+  return { ok: true, serverVersion: (data as any).updated_at };
 }
 
 export async function removeDrop(id: string): Promise<Saved> {

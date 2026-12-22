@@ -360,13 +360,13 @@ export function DropEditor({ dropId, onBack, onRefresh }: DropEditorProps) {
 
   const handleActivate = useCallback(async () => {
     if (!drop) return;
-    if (!window.confirm(`¿Publicar "${drop.name}"? Pasa a ser el Drop que juegan todos y el que estaba publicado se cierra.`)) return;
+    if (!window.confirm(`¿Publicar "${drop.name}"? Queda en juego. Los demás Drops en juego siguen abiertos.`)) return;
     setPublishing(true);
     setPublishError(null);
     const ok = await publishDropNow(dropId);
     setPublishing(false);
     if (!ok) setPublishError("No se pudo publicar. Mirá el aviso de arriba.");
-    else setDone("Publicado. Es el Drop que juegan todos.");
+    else setDone("Publicado. Ya está en juego.");
     refresh();
     onRefresh();
   }, [dropId, drop, refresh, onRefresh]);

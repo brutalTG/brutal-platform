@@ -440,3 +440,47 @@ test('onboarding intercalado: qué falta, edad mínima y datos válidos', () => 
   assert.equal(profileUpdate('zone', 'Marte'), null);
   assert.equal(profileUpdate('nickname', 'x'), null);
 });
+
+import { cleanDropSlug, pickDrop, sceneBonus } from './drops-game.ts';
+const quiz = { scene: 5, bonus: { type: 'quiz', each: 10, key: { 'A.': 'Real', 'B.': 'Real', 'C.': 'Fake' } } };
+const target = { scene: 9, bonus: { type: 'target', target: 63, tiers: [{ within: 5, tickets: 30 }, { within: 10, tickets: 15 }] } };
+
+test('escena con quiz: paga por acierto, y repetir o inventar ítems no suma', () => {
+  const it = (item: string, respuesta: string) => ({ item, respuesta });
+  assert.equal(sceneTickets(10, quiz, { items: [it('A.', 'Real'), it('B.', 'Fake'), it('C.', 'Fake')] }), 30);
+  assert.equal(sceneBonus(quiz, { items: [it('A.', 'Real'), it('A.', 'Real'), it('Z.', 'Real')] }), 10);
+  assert.equal(sceneBonus(quiz, { items: 'nada' as any }), 0);
+  assert.equal(sceneBonus(quiz, null), 0);
+  assert.equal(sceneBonus({}, { items: [it('A.', 'Real')] }), 0, 'sin bonus en la carta no hay extra');
+});
+
+test('escena de puntería: paga según la distancia; un valor roto o un premio mandado por el teléfono no suman', () => {
+  const at = (value: any) => sceneBonus(target, { data: { value } });
+  assert.deepEqual([63, 58, 68, 57, 53, 73, 52, 74, 0].map(at), [30, 30, 30, 15, 15, 15, 0, 0, 0]);
+  for (const bad of ['63', null, NaN, Infinity, undefined]) assert.equal(at(bad), 0);
+  assert.equal(sceneBonus(target, { data: { value: 0, bonus: 999, tickets: 999 } } as any), 0);
+});
+
+test('escena con extra: un menor recibe solo tickets, nunca plata', () => {
+  const r = resolveReward({ cash: 0, tickets: sceneTickets(10, target, { data: { value: 63 } }), minor: null }, true);
+  assert.deepEqual(r, { cash: 0, tickets: 40 });
+});
+
+test('escena de ordenar: queda como ranking con el orden completo', () => {
+  const o = observationOf('scene', { scene: 4 }, { scene: { answer: 'x', data: { order: ['Bici', 'Moto', 'Auto'] } } });
+  assert.equal(o.kind, 'ranking');
+  assert.deepEqual(o.value.order, ['Bici', 'Moto', 'Auto']);
+  assert.equal(o.text, 'Bici > Moto > Auto');
+});
+
+test('varios Drops en juego: el link elige; sin link, el último publicado que no terminó', () => {
+  assert.equal(cleanDropSlug(' En-Camino '), 'en-camino');
+  for (const bad of ['', 'a', '../x', 'en camino', null]) assert.equal(cleanDropSlug(bad), null);
+  const live = [{ id: 'nuevo' }, { id: 'viejo' }];
+  assert.equal(pickDrop(live, [])?.id, 'nuevo');
+  assert.equal(pickDrop(live, ['nuevo'])?.id, 'viejo');
+  assert.equal(pickDrop(live, ['nuevo', 'viejo'])?.id, 'nuevo');
+  assert.equal(pickDrop([], []), null);
+  assert.equal(shareUrl('https://drops.brutal.lat/jugar?drop=en-camino&r=abc123'), 'https://drops.brutal.lat/compartir?drop=en-camino&r=abc123');
+  assert.equal(shareUrl('https://drops.brutal.lat/jugar?r=abc123'), 'https://drops.brutal.lat/compartir?r=abc123');
+});

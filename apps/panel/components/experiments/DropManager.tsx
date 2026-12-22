@@ -27,6 +27,7 @@ import {
   updateDrop,
   importDropJSON,
   publishDropNow,
+  closeDropNow,
   exportDropJSON,
 } from "./panel-store";
 import type { Drop } from "./drop-types";
@@ -68,7 +69,7 @@ export function DropManager({ onEditDrop }: DropManagerProps) {
   const handleActivate = useCallback(async (id: string) => {
     const drop = getDrops().find((d) => d.id === id);
     if (!drop) return;
-    if (!window.confirm(`¿Publicar "${drop.name}" ? Pasa a ser el que juegan todos y el que estaba en juego se cierra.`)) return;
+    if (!window.confirm(`¿Publicar "${drop.name}" ? Queda en juego. Los que ya están en juego siguen abiertos: si querés cerrar alguno, usá el botón Cerrar.`)) return;
 
     setActivating(id);
     try {
@@ -80,7 +81,14 @@ export function DropManager({ onEditDrop }: DropManagerProps) {
     }
   }, [refresh]);
 
-  const handleArchive = useCallback((id: string) => {
+  const handleArchive = useCallback(async (id: string) => {
+    const drop = getDrops().find((d) => d.id === id);
+    if (drop?.status === "active") {
+      if (!window.confirm(`¿Cerrar "${drop.name}"? No entra nadie más. Lo que ya se jugó queda guardado.`)) return;
+      if (!(await closeDropNow(id))) alert("No se pudo cerrar. Mirá el aviso de arriba.");
+      refresh();
+      return;
+    }
     updateDrop(id, { status: "archived" });
     refresh();
   }, [refresh]);
@@ -108,7 +116,7 @@ export function DropManager({ onEditDrop }: DropManagerProps) {
     e.target.value = "";
   }, [refresh]);
 
-  const activeDrop = drops.find((d) => d.status === "active");
+  const activeDrops = drops.filter((d) => d.status === "active");
   const draftDrops = drops.filter((d) => d.status === "draft");
   const archivedDrops = drops.filter((d) => d.status === "archived");
 
@@ -118,7 +126,7 @@ export function DropManager({ onEditDrop }: DropManagerProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold" style={{ color: "var(--p-text)" }}>Experimentos</h2>
-          <p className="text-xs" style={{ color: "var(--p-text-faint)" }}>{drops.length} en total · uno en juego a la vez</p>
+          <p className="text-xs" style={{ color: "var(--p-text-faint)" }}>{drops.length} en total · {activeDrops.length} en juego</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleFileUpload} />
@@ -181,12 +189,16 @@ export function DropManager({ onEditDrop }: DropManagerProps) {
       )}
 
       {/* Active drop */}
-      {activeDrop && (
+      {activeDrops.length > 0 && (
         <div>
           <h3 className="text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-1.5" style={{ color: "var(--p-success)" }}>
             <Play size={10} fill="currentColor" /> En juego
           </h3>
-          <DropCard drop={activeDrop} onEdit={onEditDrop} onDelete={handleDelete} onDuplicate={handleDuplicate} onActivate={handleActivate} onArchive={handleArchive} activating={activating} />
+          <div className="flex flex-col gap-1.5">
+            {activeDrops.map((d) => (
+              <DropCard key={d.id} drop={d} onEdit={onEditDrop} onDelete={handleDelete} onDuplicate={handleDuplicate} onActivate={handleActivate} onArchive={handleArchive} activating={activating} />
+            ))}
+          </div>
         </div>
       )}
 
@@ -300,7 +312,7 @@ function DropCard({
           </button>
         )}
         {drop.status !== "archived" && (
-          <button onClick={() => onArchive(drop.id)} className="p-1.5 transition-colors" style={{ color: "var(--p-text-ghost)" }} onMouseEnter={(e) => { e.currentTarget.style.color = "var(--p-warning)"; }} onMouseLeave={(e) => { e.currentTarget.style.color = "var(--p-text-ghost)"; }} title="Archivar">
+          <button onClick={() => onArchive(drop.id)} className="p-1.5 transition-colors" style={{ color: "var(--p-text-ghost)" }} onMouseEnter={(e) => { e.currentTarget.style.color = "var(--p-warning)"; }} onMouseLeave={(e) => { e.currentTarget.style.color = "var(--p-text-ghost)"; }} title={drop.status === "active" ? "Cerrar" : "Archivar"}>
             <Archive size={13} />
           </button>
         )}

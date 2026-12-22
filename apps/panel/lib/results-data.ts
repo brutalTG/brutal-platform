@@ -2,6 +2,7 @@ import 'server-only';
 import { from } from '@/lib/db';
 import type { Facts, Obs, StimulusMeta } from '@/lib/results';
 import { expandScenes } from '@/lib/scenes';
+import { followSessions } from '@/lib/moved-sessions';
 
 export const PREVIEW_PHONE = '+5490000000001';
 
@@ -52,11 +53,15 @@ async function allPages<T>(build: (fromIdx: number, toIdx: number) => PromiseLik
 
 /** Observaciones de un experimento, con los datos del nodo y lo que se sabe de cada pregunta. */
 export async function loadInstrument(app: string, id: string) {
-  const obs = await allPages<Obs>((a, b) =>
+  const seen = await allPages<Obs & { session_id: string | null }>((a, b) =>
     from('signal', 'observations')
-      .select('pseudonym_id, stimulus_id, kind, quality, value, value_text, value_number, latency_ms, position, stimulus, context, observed_at')
+      .select('pseudonym_id, session_id, stimulus_id, kind, quality, value, value_text, value_number, latency_ms, position, stimulus, context, observed_at')
       .eq('app_slug', app).eq('instrument_id', id).order('observed_at').range(a, b),
   );
+  // Quien reclamó con un número ya conocido: sus respuestas se leen a nombre de ese número.
+  const played = app === 'drops' ? (await from('drops', 'drops').select('id').eq('slug', id).maybeSingle()).data as { id: string } | null : null;
+  const obs: Obs[] = played ? followSessions(seen, await allPages<{ id: string; pseudonym_id: string }>((a, b) =>
+    from('drops', 'sessions').select('id, pseudonym_id').eq('drop_id', played.id).order('id').range(a, b))) : seen;
 
   // Datos del nodo por seudónimo (el probador del panel queda afuera).
   const pseudonyms = [...new Set(obs.map((o) => o.pseudonym_id))];

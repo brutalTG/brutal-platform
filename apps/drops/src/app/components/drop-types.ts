@@ -494,7 +494,7 @@ export interface Drop {
   splash?: SplashConfig;
 
   /** Drop que es una sola experiencia (Drop 03): la página que corre todas las escenas. */
-  experience?: { src: string };
+  experience?: { src: string; /** Color de fondo mientras carga la página. */ background?: string };
   /** Onboarding intercalado: datos del perfil que el Drop pregunta entre escenas (age, zone, gender). */
   profileNeed?: string[];
   /** Edad ya cargada en el perfil (onboarding intercalado), para la experiencia. */

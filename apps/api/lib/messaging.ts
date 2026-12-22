@@ -4,9 +4,9 @@ import { from, must } from './db';
 import { newCode, sha256 } from './crypto';
 import { command, inboundGate, render, sendFile, sendText, type Inbound } from './whatsapp';
 import { drop04Caption, type Drop04Profile } from './drop04';
-import { claimWebTickets, createDropsLink, liveProfileFor, livePrize } from './drops';
+import { claimWebTickets, createDropsLink, dropForNode, liveProfileFor } from './drops';
 import { selectAudience, type Audience, type Candidate } from './launch-rules';
-import { isGuestPhone, parseClaimCode, pitchText, referralText, shareText, webClaimText, whatsappChannel } from './drops-game';
+import { isGuestPhone, parseClaimCode, pitchText, prizeInfo, referralText, shareText, webClaimText, whatsappChannel } from './drops-game';
 
 const cfg = () => ({ mode: env.whatsappMode, endpoint: env.watiEndpoint, token: env.watiToken, channel: env.watiChannel });
 
@@ -203,10 +203,13 @@ export async function handleInbound(m: Inbound) {
   if (cmd === 'drop' || cmd === 'profile' || cmd === 'help') {
     const n = await must(from('core', 'nodes').select('nickname, birth_date, province').eq('id', nodeId).single(), 'perfil') as any;
     const ready = Boolean(n.birth_date && n.province);
-    const l = await createDropsLink(nodeId, ready ? { purpose: 'drop', destination: cmd === 'profile' ? 'profile' : 'drop' } : { purpose: 'onboarding', hours: 72 });
+    // Con más de un Drop en juego le toca el último que todavía no jugó, y el link queda atado a ese.
+    const d = await dropForNode(nodeId).catch(() => null);
+    const dropSlug = d?.slug ?? null;
+    const l = await createDropsLink(nodeId, ready ? { purpose: 'drop', destination: cmd === 'profile' ? 'profile' : 'drop', dropSlug: cmd === 'profile' ? null : dropSlug } : { purpose: 'onboarding', dropSlug, hours: 72 });
     // Qué es, qué se gana y el link: lo primero que lee quien escribe JUGAR desde un anuncio.
     const text = cmd === 'profile' && ready ? `Tu perfil, tus tickets y el ranking:\n\n${l.url}`
-      : pitchText({ prize: await livePrize().catch(() => null), link: l.url, ready });
+      : pitchText({ prize: prizeInfo(d?.config), link: l.url, ready });
     await sendToContact(to, text, ready ? `drops_${cmd === 'help' ? 'drop' : cmd}` : 'drops_onboarding');
     return { handled: true, reply: ready ? `drops_${cmd === 'help' ? 'drop' : cmd}` : 'drops_onboarding' };
   }
@@ -270,7 +273,7 @@ export async function launchDrop(slug: string, audience: Audience, dryRun: boole
   for (const c of selected) {
     try {
       const ready = (c as any).ready;
-      const l = await createDropsLink(c.id, ready ? { purpose: 'drop', dropSlug: d.slug, hours: 72 } : { purpose: 'onboarding', hours: 72 });
+      const l = await createDropsLink(c.id, ready ? { purpose: 'drop', dropSlug: d.slug, hours: 72 } : { purpose: 'onboarding', dropSlug: d.slug, hours: 72 });
       const text = ready ? render(body, { drop: d.name, link: l.url }) : `Hay algo nuevo en BRUTAL: ${d.name}. Primero armá tu perfil (dos minutos) y entrás directo:\n\n${l.url}`;
       const contactId = await contactFor(c.phone, c.id);
       const r = await sendToContact({ id: contactId, phone: c.phone, nodeId: c.id }, text, 'drop_launch', 'drop_invite', campaign.id);

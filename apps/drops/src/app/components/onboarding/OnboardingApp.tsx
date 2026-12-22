@@ -267,7 +267,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
           });
 
           if (result.ok) {
-            metaEvent("CompleteRegistration", "onboarding");
+            metaEvent("CompleteRegistration", dropSlug.current ?? "onboarding", { content_name: dropSlug.current ?? undefined });
             if (result.referralCode) {
               try { localStorage.setItem("brutal_own_referral_code", result.referralCode); } catch {}
             }
@@ -327,7 +327,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
       }
       setStepIndex(Math.max(0, activeSteps.length - 1));
       setSubmitResult(r);
-    }} track={track} />;
+    }} track={track} dropSlug={dropSlug.current ?? null} />;
   }
 
   if (ageRejected) {
@@ -449,7 +449,7 @@ export default function OnboardingApp({ initialIntro = null }: { initialIntro?: 
 
 // ── Onboarding de una pantalla: guarda y pasa directo al Drop ──
 type SingleResult = { queuePosition: number; referralCode: string; nextAction: "drop" | "waitlist"; dropUrl: string | null; dropName: string | null };
-function SingleOnboardingScreen({ onDone, track }: { onDone: (r: SingleResult) => void; track: (step: string, detail?: string) => void }) {
+function SingleOnboardingScreen({ onDone, track, dropSlug }: { dropSlug: string | null; onDone: (r: SingleResult) => void; track: (step: string, detail?: string) => void }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seen = useRef(false);
@@ -462,7 +462,7 @@ function SingleOnboardingScreen({ onDone, track }: { onDone: (r: SingleResult) =
       referralCode: "", referredBy: getReferrerCode() || undefined, positionBoost: 0, single: true,
     });
     if (!result.ok) { track("onb_single", "save_error"); setSubmitting(false); setError("No pudimos guardar. Revisá tu conexión e intentá de nuevo."); return; }
-    metaEvent("CompleteRegistration", "onboarding");
+    metaEvent("CompleteRegistration", dropSlug ?? "onboarding", { content_name: dropSlug ?? undefined });
     if (result.referralCode) { try { localStorage.setItem("brutal_own_referral_code", result.referralCode); } catch {} }
     onDone({ queuePosition: result.queuePosition || 0, referralCode: result.referralCode || "", nextAction: result.nextAction || "waitlist", dropUrl: result.dropUrl || null, dropName: result.dropName || null });
   };

@@ -1,5 +1,5 @@
 // ============================================================
-// COMPARTIR — /compartir?r=<código>
+// COMPARTIR — /compartir?drop=<slug>&r=<código>
 // Link corto que manda el bot: abre WhatsApp para elegir a quién mandarle el Drop, con el texto ya escrito.
 // Así el mensaje sale como propio (sin la etiqueta "Reenviado") y con la vista previa de /jugar.
 // ============================================================
@@ -7,9 +7,12 @@
 import { useEffect } from "react";
 
 export default function ShareRedirect() {
-  const r = (new URLSearchParams(window.location.search).get("r") ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 20);
-  const link = `${window.location.origin}/jugar${r ? `?r=${r}` : ""}`;
-  const text = `3 minutos de preguntas incómodas y entrás al sorteo de entradas para el Lolla 🎟\nJugá acá 👉 ${link}`;
+  const q = new URLSearchParams(window.location.search);
+  const drop = (q.get("drop") ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 80);
+  const r = (q.get("r") ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 20);
+  const params = [drop && `drop=${drop}`, r && `r=${r}`].filter(Boolean).join("&");
+  const link = `${window.location.origin}/jugar${params ? `?${params}` : ""}`;
+  const text = `3 minutos de preguntas incómodas y entrás al sorteo de BRUTAL 🎟\nJugá acá 👉 ${link}`;
   const wa = `https://wa.me/?text=${encodeURIComponent(text)}`;
   useEffect(() => { window.location.replace(wa); }, [wa]);
   return (

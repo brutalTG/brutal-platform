@@ -1,10 +1,11 @@
 // ============================================================
 // ENTRADA DESDE ANUNCIOS — /jugar
 // Instagram → acá → placa → onboarding → Drop. Sin landing y sin WhatsApp antes de jugar.
+// ?drop=<slug> dice a qué Drop lleva (puede haber más de uno en juego); sin eso, el último publicado.
 // ?utm_campaign= / ?de= dice de qué anuncio vino; ?r= es el código del amigo que lo invitó.
 // Una sola vuelta al servidor: crea el jugador y devuelve el acceso y la placa, que se muestra acá mismo
 // (sin pasar por /a/<código> ni recargar la página). Mientras mira la placa se carga su perfil.
-// En este teléfono se recuerda la partida empezada, así volver a tocar el anuncio no crea otro jugador.
+// En este teléfono se recuerda la partida empezada de cada Drop, así volver a tocar el anuncio no crea otro jugador.
 // ============================================================
 
 import { BrandLoader } from "./brand-loader";
@@ -16,7 +17,8 @@ import type { PrizeConfig, SplashConfig } from "./drop-types";
 const loadOnboarding = () => import("./onboarding/OnboardingApp");
 const OnboardingApp = lazy(loadOnboarding);
 
-const KEY = "brutal_web";
+// Una partida guardada por Drop: tocar el anuncio del otro no devuelve a la partida del primero.
+const keyOf = (drop: string | null) => (drop ? `brutal_web:${drop}` : "brutal_web");
 const KEEP_MS = 70 * 3600_000; // el acceso dura 72 h
 
 type Intro = { slug: string; splash: SplashConfig; prize: PrizeConfig | null };
@@ -32,9 +34,9 @@ function clientId() {
   }
 }
 
-function saved(): Saved | null {
+function saved(drop: string | null): Saved | null {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const v = JSON.parse(localStorage.getItem(keyOf(drop)) ?? "null");
     return v && typeof v.url === "string" && Date.now() - Number(v.at) < KEEP_MS ? v : null;
   } catch {
     return null;
@@ -54,7 +56,8 @@ export default function WebEntry() {
     setError(null);
     loadOnboarding().catch(() => {});
     const q = new URLSearchParams(window.location.search);
-    const again = q.get("nuevo") ? null : saved();
+    const drop = (q.get("drop") ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "") || null;
+    const again = q.get("nuevo") ? null : saved(drop);
     if (again?.token) { putToken(again.token); setReady({ intro: again.intro ?? null }); return; }
     if (again) { window.location.replace(again.url); return; }
     try {
@@ -62,6 +65,7 @@ export default function WebEntry() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          drop,
           ref: q.get("r"),
           source: q.get("utm_campaign") || q.get("de") || q.get("utm_source"),
           client: clientId(),
@@ -70,7 +74,7 @@ export default function WebEntry() {
       const data = await res.json().catch(() => ({}));
       if (data.crawler) return; // vista previa de un link (robot): se queda en la pantalla de carga
       if (!res.ok || !data.url) throw new Error(data.message || "No pudimos abrir el Drop. Probá de nuevo.");
-      try { localStorage.setItem(KEY, JSON.stringify({ url: data.url, token: data.token, intro: data.intro ?? null, at: Date.now() })); } catch {}
+      try { localStorage.setItem(keyOf(drop), JSON.stringify({ url: data.url, token: data.token, intro: data.intro ?? null, at: Date.now() })); } catch {}
       if (!data.token) { window.location.replace(data.url); return; } // API vieja
       if (data.intro?.splash?.mode === "image" && data.intro.splash.imageUrl) new Image().src = data.intro.splash.imageUrl;
       putToken(data.token);
