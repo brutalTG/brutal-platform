@@ -626,21 +626,15 @@ function ending() {
   if (needs('age')) return askAge(ending);
   if (needs('zone')) return askChoice('zone', '¿DE DÓNDE SOS?', 'Para compararte con los de tu zona.', ZONES, ending);
   if (needs('gender')) return askChoice('gender', '¿CÓMO TE IDENTIFICÁS?', 'Para cortar los resultados. Nada más.', GENDERS, ending);
-  tag('LISTO');
-  const finish = () => { if (S.finished) return; S.finished = true; persist(); toHost({ type: 'brutal:finish', tickets: S.tk }); };
+  // Sin pantalla propia de cierre: el personaje se manda y se pasa directo a la pantalla de tickets.
+  // El orden está garantizado: la escena 15 sale antes que el fin, y el cierre de la partida espera a las escenas.
   if (S.sent < E.length + 1) {
     const r = score();
     S.t0 = performance.now(); S.first = 0;
     tick(50);
     send(E.length + 1, P[r.key].n, r);
   }
-  paint(`<div class="inter"><span class="tape" style="align-self:flex-start">TE SALIÓ</span>
-  <div class="redact" aria-label="Personaje oculto"><i style="width:82%"></i><i style="width:58%"></i></div>
-  <h2><mark>TU PERSONAJE YA ESTÁ.</mark></h2>
-  <p>Te lo manda Brutal por WhatsApp cuando reclames tus tickets, con la placa para compartir.</p>
-  <button class="go" id="fin">Ver mis tickets</button></div>`);
-  $('#fin').onclick = finish;
-  later(finish, 6000);
+  S.finished = true; persist(); toHost({ type: 'brutal:finish', tickets: S.tk });
 }
 
 /* --- notas de diseño: solo en una partida de prueba (o abierta suelta) --- */
