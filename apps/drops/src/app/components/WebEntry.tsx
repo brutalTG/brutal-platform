@@ -69,7 +69,11 @@ export default function WebEntry() {
     if (again?.token) { putToken(again.token); setReady({ intro: again.intro ?? null }); return; }
     if (again) { window.location.replace(again.url); return; }
     try {
-      const res = await fetch(`${API_BASE}/web/start`, {
+      // El pedido ya salió con el HTML (index.html); se usa una sola vez. Al reintentar, o si falló la red, se pide de nuevo.
+      const w = window as unknown as { __brutalStart?: Promise<Response> };
+      const early = w.__brutalStart;
+      w.__brutalStart = undefined;
+      const res = (await early?.catch(() => null)) ?? await fetch(`${API_BASE}/web/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -37,6 +37,11 @@ import { getStandaloneAccessToken } from "./access-context";
 
 type SceneMsg = { type: "brutal:scene"; n: number; answer?: string; data?: Record<string, unknown>; items?: unknown[]; cost?: number; latency_ms?: number | null };
 
+/** Un paso del embudo que solo ve el teléfono. Nunca frena el juego. */
+function track(step: string, drop: string, detail: string) {
+  fetch(`${API_BASE}/funnel`, { method: "POST", headers: userAuthHeaders(), body: JSON.stringify({ step, drop, detail: detail.slice(0, 60) }), keepalive: true }).catch(() => {});
+}
+
 export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [session, setSession] = useState<string | null>(null);
@@ -65,14 +70,29 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
     return () => { alive = false; };
   }, [drop.id]);
 
-  // Drop sin placa de inicio: el ViewContent del Pixel sale al ver la primera carta (con placa ya salió ahí, y no se repite).
-  useEffect(() => {
-    if (session && !isTest) metaEvent("ViewContent", drop.id, { content_name: drop.id });
-  }, [session, isTest, drop.id]);
-
   const post = useCallback((msg: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage(msg, window.location.origin);
   }, []);
+
+  // Lo que pasa antes de la primera respuesta: si la carta se llegó a ver, si la tocaron, cuánto esperaron los que se
+  // fueron y si algo se rompió. Sin esto, «no contestó» no distingue a quien se fue de quien nunca vio nada.
+  const watching = useRef(false);
+  const watchFirstCard = useCallback(() => {
+    const win = frame.current?.contentWindow;
+    if (isTest || watching.current || !win) return;
+    watching.current = true;
+    let seen = false, touched = false, left = false;
+    const secs = () => `s${Math.min(999, Math.round(performance.now() / 1000))}`;
+    // requestAnimationFrame no corre con la página oculta: una precarga del navegador no cuenta como vista.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      seen = true;
+      track("card_view", drop.id, secs());
+      metaEvent("ViewContent", drop.id, { content_name: drop.id });
+    }));
+    win.addEventListener("pointerdown", () => { if (!touched) { touched = true; track("card_touch", drop.id, secs()); } }, true);
+    win.addEventListener("error", (e) => track("js_error", drop.id, String(e.message ?? "").replace(/[^a-z0-9]+/gi, "_")));
+    window.addEventListener("pagehide", () => { if (!touched && !left) { left = true; track(seen ? "card_leave" : "load_leave", drop.id, secs()); } });
+  }, [drop.id, isTest]);
 
   const finish = useCallback((t: number) => {
     setTickets(Math.max(0, Math.round(t) || 0));
@@ -87,7 +107,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
       const m = e.data as { type?: string } & Record<string, any>;
       if (m?.type === "brutal:ready") {
         frameReady.current = true;
-        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null }); }
+        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null }); watchFirstCard(); }
         return;
       }
       if (m?.type === "brutal:scene") {
@@ -111,15 +131,16 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
     };
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [post, finish, scenes, drop.id, isTest, session]);
+  }, [post, finish, watchFirstCard, scenes, drop.id, isTest, session]);
 
   // Si la página ya avisó que está lista antes de que se abriera la partida, el init sale ahora.
   useEffect(() => {
     if (session && frameReady.current && !initSent.current) {
       initSent.current = true;
       post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null });
+      watchFirstCard();
     }
-  }, [session, post, isTest, scenes.length, drop.profileNeed, drop.profileAge]);
+  }, [session, post, watchFirstCard, isTest, scenes.length, drop.profileNeed, drop.profileAge]);
 
   if (startError) {
     return (

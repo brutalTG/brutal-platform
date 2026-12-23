@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ofDrop } from './funnel-drop.ts';
+import { firstCard, isInternalCampaign, ofDrop } from './funnel-drop.ts';
 
 test('con dos Drops en juego, cada persona cuenta en el suyo', () => {
   const nodes = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
@@ -9,4 +9,16 @@ test('con dos Drops en juego, cada persona cuenta en el suyo', () => {
   // d no abrió ni jugó nada todavía: aparece en los dos. e abrió uno y también jugó el otro: cuenta en los dos.
   assert.deepEqual(ofDrop(nodes, { id: 'D1', slug: 'futuro' }, starts, plays).map((n) => n.id), ['a', 'd', 'e']);
   assert.deepEqual(ofDrop(nodes, { id: 'D2', slug: 'en-camino' }, starts, plays).map((n) => n.id), ['b', 'c', 'd', 'e']);
+});
+
+test('primera carta: ver, tocar y contestar; contestar implica las otras dos', () => {
+  assert.deepEqual(firstCard(undefined, 0), { seen: false, touched: false, answered: false });
+  assert.deepEqual(firstCard(new Set(['card_view']), 0), { seen: true, touched: false, answered: false });
+  assert.deepEqual(firstCard(new Set(['card_touch']), 0), { seen: true, touched: true, answered: false });
+  assert.deepEqual(firstCard(undefined, 1), { seen: true, touched: true, answered: true });
+});
+
+test('las campañas de prueba no se mezclan con los anuncios', () => {
+  for (const c of ['prueba-claude', 'claude-check', 'prueba-nacho', 'qa-1', 'bauti']) assert.equal(isInternalCampaign(c), true, c);
+  for (const c of ['ig-futuro-persona', 'apps-plataforma-texto', 'd04-ig-feed']) assert.equal(isInternalCampaign(c), false, c);
 });

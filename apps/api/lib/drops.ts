@@ -889,8 +889,8 @@ async function introFor(a: Access) {
 }
 
 // ---------- Embudo ----------
-const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error']);
-/** Un paso del embudo que solo ve el teléfono (la placa, cada pregunta del onboarding). Una vez por persona y paso. */
+const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error', 'card_view', 'card_touch', 'card_leave', 'load_leave']);
+/** Un paso del embudo que solo ve el teléfono (la placa, cada pregunta del onboarding, la primera carta). Una vez por persona y paso. */
 export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknown; drop?: unknown }) {
   const step = String(b.step ?? '');
   if (!FUNNEL_STEPS.has(step)) throw new HttpError(400, 'bad_step', 'Paso desconocido');
