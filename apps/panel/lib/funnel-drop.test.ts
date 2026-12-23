@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstCard, isInternalCampaign, ofDrop } from './funnel-drop.ts';
+import { firstCard, isInternalCampaign, ofDrop, placeIn } from './funnel-drop.ts';
 
 test('con dos Drops en juego, cada persona cuenta en el suyo', () => {
   const nodes = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
@@ -21,4 +21,12 @@ test('primera carta: ver, tocar y contestar; contestar implica las otras dos', (
 test('las campañas de prueba no se mezclan con los anuncios', () => {
   for (const c of ['prueba-claude', 'claude-check', 'prueba-nacho', 'qa-1', 'bauti']) assert.equal(isInternalCampaign(c), true, c);
   for (const c of ['ig-futuro-persona', 'apps-plataforma-texto', 'd04-ig-feed']) assert.equal(isInternalCampaign(c), false, c);
+});
+
+test('orden cambiado con el Drop en juego: cada partida se cuenta con el suyo', () => {
+  const cfg = { previousOrders: [{ through: 1, cards: ['tapa', 'gente', 'frena'] }] };
+  assert.equal(placeIn(cfg, 1, 'frena', 0), 2);
+  assert.equal(placeIn(cfg, 1, 'tapa', 1), 0);
+  assert.equal(placeIn(cfg, 2, 'frena', 0), 0);
+  assert.equal(placeIn(undefined, 1, 'frena', 0), 0);
 });

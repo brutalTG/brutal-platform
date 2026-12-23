@@ -22,3 +22,14 @@ export function firstCard(events: Set<string> | undefined, position: number) {
   const touched = answered || Boolean(events?.has('card_touch'));
   return { seen: touched || Boolean(events?.has('card_view')), touched, answered };
 }
+
+/**
+ * En qué lugar (desde 0) le tocó una carta a una partida. config.previousOrders guarda los órdenes que tuvo el Drop
+ * ({ through: última versión que lo usó, cards: etiquetas }); es la misma regla que orderForVersion en apps/api.
+ */
+export function placeIn(config: any, version: number, label: string, current: number): number {
+  const orders = (Array.isArray(config?.previousOrders) ? config.previousOrders : []) as { through: number; cards: string[] }[];
+  const own = orders.filter((o) => Number(o?.through) >= version && Array.isArray(o.cards)).sort((a, b) => a.through - b.through)[0];
+  const at = own ? own.cards.indexOf(label) : -1;
+  return at >= 0 ? at : current;
+}

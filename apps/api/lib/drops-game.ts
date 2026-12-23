@@ -583,6 +583,20 @@ export const cleanReferral = (raw: unknown) => { const s = String(raw ?? '').tri
 /** El Drop que pide el link (/jugar?drop=<slug>), o null. */
 export const cleanDropSlug = (raw: unknown) => { const s = String(raw ?? '').trim().toLowerCase(); return /^[a-z0-9-]{3,80}$/.test(s) ? s : null; };
 
+/**
+ * Las cartas en el orden de una partida. Al cambiarle el orden a un Drop en juego, config.previousOrders guarda el
+ * anterior ({ through: última versión que lo usó, cards: etiquetas }): quien ya había empezado termina con el suyo.
+ */
+export function orderForVersion<T extends { questions: { label: string } }>(cards: T[], config: any, version: number): T[] {
+  const orders = (Array.isArray(config?.previousOrders) ? config.previousOrders : []) as { through: number; cards: string[] }[];
+  const own = orders.filter((o) => Number(o?.through) >= version && Array.isArray(o.cards)).sort((a, b) => a.through - b.through)[0];
+  if (!own) return cards;
+  const at = new Map(own.cards.map((label, i) => [label, i]));
+  // Si desde entonces entró o salió alguna carta, ese orden ya no sirve.
+  if (at.size !== cards.length || cards.some((c) => !at.has(c.questions.label))) return cards;
+  return [...cards].sort((a, b) => at.get(a.questions.label)! - at.get(b.questions.label)!);
+}
+
 /** ¿Se puede caer directo en la primera carta? Experiencia sin placa de inicio y con edad, zona y género adentro. */
 export const directEntry = (cfg: any) => Boolean(cfg?.experience?.src) && inlineOnboarding(cfg) && (!cfg?.splash || cfg.splash.mode === 'none');
 

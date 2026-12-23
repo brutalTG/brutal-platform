@@ -8,7 +8,7 @@
 // ============================================================
 
 import { from } from './db';
-import { firstCard, isInternalCampaign, ofDrop } from './funnel-drop';
+import { firstCard, isInternalCampaign, ofDrop, placeIn } from './funnel-drop';
 
 export type FunnelWindow = '1h' | 'hoy' | 'ayer' | 'hoy_ayer' | '7d' | 'todo';
 /** Experimentos (Drops) para elegir en el embudo: el que está en juego primero. */
@@ -154,7 +154,7 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
     const events = await chunked(ids, 200, async (part) => ((await from('drops', 'funnel_events').select('node_id, step, detail, created_at').in('node_id', part)).data ?? []) as any[]);
     const pseus = await chunked(ids, 200, async (part) => ((await from('core', 'node_pseudonyms').select('node_id, pseudonym_id').in('node_id', part)).data ?? []) as any[]);
     const nodeOfPs = new Map(pseus.map((p) => [p.pseudonym_id, p.node_id]));
-    const sessionsAll = drop ? await chunked(pseus.map((p) => p.pseudonym_id), 200, async (part) => ((await from('drops', 'sessions').select('id, pseudonym_id, status, position, started_at, completed_at').eq('drop_id', drop.id).in('pseudonym_id', part)).data ?? []) as any[]) : [];
+    const sessionsAll = drop ? await chunked(pseus.map((p) => p.pseudonym_id), 200, async (part) => ((await from('drops', 'sessions').select('id, pseudonym_id, status, position, drop_version, started_at, completed_at').eq('drop_id', drop.id).in('pseudonym_id', part)).data ?? []) as any[]) : [];
     const sessByNode = new Map(sessionsAll.map((s) => [nodeOfPs.get(s.pseudonym_id), s]));
     const lastAnswer = new Map<string, string>();
     const answers = await chunked(sessionsAll.filter((s) => s.status !== 'completed').map((s) => s.id), 200, async (part) => ((await from('drops', 'answers').select('session_id, created_at').in('session_id', part)).data ?? []) as any[]);
@@ -259,8 +259,10 @@ export async function funnelData(win: FunnelWindow = 'hoy', dropSlug?: string | 
       const sessions = sessionsAll.filter((x) => realIds.has(nodeOfPs.get(x.pseudonym_id)));
       cards = list.map((c, i) => {
         const text = String(c.questions?.content?.text ?? c.questions?.content?.prompt ?? c.questions?.label ?? `Carta ${i + 1}`);
-        const reached = sessions.filter((s) => s.status === 'completed' || Number(s.position) >= i).length;
-        const leftHere = sessions.filter((s) => s.status !== 'completed' && Number(s.position) === i && !recent(lastAnswer.get(s.id) ?? s.started_at, 10)).length;
+        // Dónde le tocó esta carta a cada partida: si el orden cambió con el Drop en juego, no es el mismo para todas.
+        const at = (s: any) => placeIn(drop.config, Number(s.drop_version), String(c.questions?.label ?? ''), i);
+        const reached = sessions.filter((s) => s.status === 'completed' || Number(s.position) >= at(s)).length;
+        const leftHere = sessions.filter((s) => s.status !== 'completed' && Number(s.position) === at(s) && !recent(lastAnswer.get(s.id) ?? s.started_at, 10)).length;
         return { position: i, label: text.length > 70 ? text.slice(0, 68) + '…' : text, reached, leftHere };
       });
     }
