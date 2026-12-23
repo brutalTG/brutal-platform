@@ -91,7 +91,12 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
     }));
     win.addEventListener("pointerdown", () => { if (!touched) { touched = true; track("card_touch", drop.id, secs()); } }, true);
     win.addEventListener("error", (e) => track("js_error", drop.id, String(e.message ?? "").replace(/[^a-z0-9]+/gi, "_")));
-    window.addEventListener("pagehide", () => { if (!touched && !left) { left = true; track(seen ? "card_leave" : "load_leave", drop.id, secs()); } });
+    // En iPhone, al cerrar el navegador de Instagram muchas veces solo avisa visibilitychange, no pagehide.
+    const leave = () => { if (!touched && !left) { left = true; track(seen ? "card_leave" : "load_leave", drop.id, secs()); } };
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leave(); });
+    // La página cargó pero la carta no se armó (un navegador viejo donde el juego no corre): queda anotado.
+    setTimeout(() => { if (seen && !win.document?.querySelector("button")) track("js_error", drop.id, "carta_en_blanco"); }, 2000);
   }, [drop.id, isTest]);
 
   const finish = useCallback((t: number) => {
