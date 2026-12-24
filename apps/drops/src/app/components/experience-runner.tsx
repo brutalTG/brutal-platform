@@ -37,6 +37,9 @@ import { getStandaloneAccessToken } from "./access-context";
 
 type SceneMsg = { type: "brutal:scene"; n: number; answer?: string; data?: Record<string, unknown>; items?: unknown[]; cost?: number; latency_ms?: number | null };
 
+/** El número de escena de cada carta, en el orden de esta partida (lo define la base). La página juega en ese orden. */
+const sceneOrder = (questions: Drop["questions"]) => questions.map((q) => Number((q as { scene?: unknown }).scene));
+
 /** Un paso del embudo que solo ve el teléfono. Nunca frena el juego. */
 function track(step: string, drop: string, detail: string) {
   fetch(`${API_BASE}/funnel`, { method: "POST", headers: userAuthHeaders(), body: JSON.stringify({ step, drop, detail: detail.slice(0, 60) }), keepalive: true }).catch(() => {});
@@ -107,7 +110,7 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
       const m = e.data as { type?: string } & Record<string, any>;
       if (m?.type === "brutal:ready") {
         frameReady.current = true;
-        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null }); watchFirstCard(); }
+        if (session && !initSent.current) { initSent.current = true; post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, order: sceneOrder(scenes), need: drop.profileNeed ?? [], age: drop.profileAge ?? null }); watchFirstCard(); }
         return;
       }
       if (m?.type === "brutal:scene") {
@@ -137,10 +140,10 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
   useEffect(() => {
     if (session && frameReady.current && !initSent.current) {
       initSent.current = true;
-      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, need: drop.profileNeed ?? [], age: drop.profileAge ?? null });
+      post({ type: "brutal:init", from: resumedIndex(), session: currentSessionId(), test: isTest, total: scenes.length, order: sceneOrder(scenes), need: drop.profileNeed ?? [], age: drop.profileAge ?? null });
       watchFirstCard();
     }
-  }, [session, post, watchFirstCard, isTest, scenes.length, drop.profileNeed, drop.profileAge]);
+  }, [session, post, watchFirstCard, isTest, scenes, drop.profileNeed, drop.profileAge]);
 
   if (startError) {
     return (

@@ -494,3 +494,17 @@ test('entrada directa: solo experiencias sin placa y con el perfil intercalado',
   assert.equal(directEntry({ ...cfg, experience: undefined }), false);
   assert.equal(directEntry(null), false);
 });
+
+import { orderForVersion } from './drops-game.ts';
+test('orden por versión: quien ya había empezado termina con el orden de antes', () => {
+  const cards = ['frena', 'tapa', 'gente'].map((label) => ({ questions: { label } }));
+  const cfg = { previousOrders: [{ through: 3, cards: ['tapa', 'gente', 'frena'] }, { through: 1, cards: ['gente', 'tapa', 'frena'] }] };
+  const labels = (v: number, c: any = cfg) => orderForVersion(cards, c, v).map((x) => x.questions.label);
+  assert.deepEqual(labels(4), ['frena', 'tapa', 'gente']);
+  assert.deepEqual(labels(3), ['tapa', 'gente', 'frena']);
+  assert.deepEqual(labels(2), ['tapa', 'gente', 'frena']);
+  assert.deepEqual(labels(1), ['gente', 'tapa', 'frena']);
+  assert.deepEqual(labels(1, null), ['frena', 'tapa', 'gente']);
+  // Si cambió qué cartas hay, el orden guardado no se aplica.
+  assert.deepEqual(labels(1, { previousOrders: [{ through: 1, cards: ['tapa', 'frena'] }] }), ['frena', 'tapa', 'gente']);
+});

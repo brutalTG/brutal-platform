@@ -14,7 +14,7 @@ const meta = new Map<string, StimulusMeta>(cards.map((c) => [`c${c.content.scene
 
 // Lo que graba el servidor (sceneObservation): orden → ranking, número → escala, ítems → un valor por ítem.
 const o = (p: string, scene: number, answer: string | null, data: any = {}, items?: any[]): Obs => ({
-  pseudonym_id: p, stimulus_id: `c${scene}`, quality: 'valid', latency_ms: 1200, position: scene - 1,
+  pseudonym_id: p, stimulus_id: `c${scene}`, quality: 'valid', latency_ms: 1200, position: cards[scene - 1].pos,
   kind: Array.isArray(data.order) ? 'ranking' : typeof data.value === 'number' ? 'scale' : 'choice',
   value: { scene, ...data, ...(items ? { items } : {}) }, value_text: items ? null : answer, value_number: data.value ?? null,
   stimulus: { text: card(scene).text, format: 'scene' }, context: {}, observed_at: '2026-12-22T00:00:00Z',
@@ -47,6 +47,11 @@ const find = (bs: any[], n: number) => bs.find((b) => b.title === card(n).text |
 test('En camino: la página y la base dicen exactamente lo mismo', () => {
   assert.equal(cards.length, 16);
   assert.deepEqual(cards.map((c) => c.content.scene), Array.from({ length: 16 }, (_, i) => i + 1));
+  // Abre con el juego de frenar, y la página suelta juega en el mismo orden que la base.
+  const order = [...cards].sort((a, b) => a.pos - b.pos).map((c) => c.content.scene);
+  assert.equal(order[0], 9);
+  assert.deepEqual([...cards].map((c) => c.pos).sort((a, b) => a - b), Array.from({ length: 16 }, (_, i) => i));
+  assert.ok(page.includes(`ORDER = [${order.join(', ')}]`));
   const said = page.replaceAll("\\'", "'");
   for (const c of cards) {
     const opts = [...(c.content.options ?? []), ...(c.content.sceneItems ?? []).flatMap((s: any) => [...s.options, ...(s.item.includes(' / ') ? [] : [s.item])])];

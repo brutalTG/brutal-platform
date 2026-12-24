@@ -6,7 +6,7 @@ import { newCode, sha256, signToken, verifyToken } from './crypto';
 import { HttpError } from './http';
 import { isCrawler, ageGate, inlineOnboarding, profileNeed, profileUpdate,
   ageAllowed, applyDetector, birthDateFromAge, clubShares, marketOutcomes, marketPayout, settleMarket, cleanNickname, cleanSource, cleanTypedAnswer, refSource, computeClaim, guestPhone, joinConfig, consistencyOf, detectorConfig, detectorLabel, detectorOutcome, detectorReason, voiceScript, displayReward, firstCardDraw, hiloLadder, hiloMode, hiloStep, hiloView, winningDraw, multiplierFor, normalizeWallet, observationOf, parseLocation, POLICY,
-  resolveReward, sceneTickets, sessionMultiplier, cleanDropSlug, directEntry, pickDrop, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
+  resolveReward, sceneTickets, sessionMultiplier, cleanDropSlug, directEntry, orderForVersion, pickDrop, REFERRAL_TICKETS, claimPrefill, cleanReferral, isGuestPhone, newClaimCode, newReferralCode, webChannel, whatsappUrl, prizeInfo, type WebClaimReply, type AnswerBody, type DetectorItem, type DetectorResult, type DetectorVerdictOut, type Hand, type HiloAction, type VoiceAnswer,
 } from './drops-game';
 import { countFillers, parseAnswer } from './game';
 import { db } from './db';
@@ -313,13 +313,13 @@ export async function activeDrop(a: Access) {
   const d = await dropFor(a);
   if (!d) throw new HttpError(404, 'no_active_drop', 'No active drop');
   if (!ageGate(d.config, node.age)) throw new HttpError(403, 'age_restricted', 'Este Drop es para mayores de edad');
-  const cards = await cardsOf(d.id);
+  const [cards, session] = await Promise.all([cardsOf(d.id), sessionOf(node.pseudonym_id, d.id)]);
   if (!cards.length) throw new HttpError(404, 'no_questions', 'Active drop has no questions for this user');
-  return playableDrop(d, cards, node);
+  return playableDrop(d, orderForVersion(cards, d.config, session?.drop_version ?? d.version), node);
 }
 
 async function sessionOf(pseudonymId: string, dropId: string) {
-  return must(from('drops', 'sessions').select('id, status, position, multiplier, claimed_at, started_at').eq('pseudonym_id', pseudonymId).eq('drop_id', dropId).maybeSingle(), 'sesión') as Promise<any>;
+  return must(from('drops', 'sessions').select('id, drop_version, status, position, multiplier, claimed_at, started_at').eq('pseudonym_id', pseudonymId).eq('drop_id', dropId).maybeSingle(), 'sesión') as Promise<any>;
 }
 
 /** Puerta de entrada: si puede jugar, si ya terminó, si está en espera. */
@@ -396,7 +396,7 @@ export async function recordResponse(a: Access, body: AnswerBody & { session_id?
     return { response_id: prior.id, question_id: prior.question_id, reward_granted: prior.reward_granted, reward_type: prior.reward_currency === 'cash_usd' ? 'cash' : prior.reward_currency ? 'golden_ticket' : null, reward_value: Number(prior.reward_value), alreadyRecorded: true };
   }
   if (position !== s.position) throw new HttpError(409, 'out_of_order', 'Response position is out of order');
-  const cards = await cardsOf(d.id);
+  const cards = orderForVersion(await cardsOf(d.id), d.config, s.drop_version);
   const card = cards[position!];
   if (!card || card.question_id !== body.question_id) throw new HttpError(400, 'wrong_question', 'Question is not part of this personalized drop position');
   const q = card.questions;
@@ -952,7 +952,7 @@ async function cardAt(a: Access, sessionId: string | undefined, position: number
   if (!playable(node, a.test)) throw new HttpError(403, 'not_authorized', 'Not authorized');
   if (s.status !== 'started') throw new HttpError(409, 'session_not_active', 'Session is not active');
   if (!Number.isInteger(position) || position! < 0) throw new HttpError(400, 'position_required', 'position required');
-  const card = (await cardsOf(d.id))[position!];
+  const card = orderForVersion(await cardsOf(d.id), d.config, s.drop_version)[position!];
   if (!card || card.question_id !== questionId || card.questions.format !== format) throw new HttpError(400, 'wrong_question', 'Question is not part of this drop position');
   return { node, s, d, q: card.questions };
 }
