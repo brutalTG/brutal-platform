@@ -889,7 +889,7 @@ async function introFor(a: Access) {
 }
 
 // ---------- Embudo ----------
-const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error', 'card_view', 'card_touch', 'card_stay', 'page_touch', 'card_leave', 'load_leave']);
+const FUNNEL_STEPS = new Set(['intro_view', 'intro_enter', 'onb_step', 'onb_done', 'onb_single', 'link', 'js_error', 'card_view', 'card_touch', 'card_lift', 'card_stay', 'page_touch', 'card_leave', 'load_leave']);
 /** Un paso del embudo que solo ve el teléfono (la placa, cada pregunta del onboarding, la primera carta). Una vez por persona y paso. */
 export async function funnelStep(a: Access, b: { step?: unknown; detail?: unknown; drop?: unknown }) {
   const step = String(b.step ?? '');
