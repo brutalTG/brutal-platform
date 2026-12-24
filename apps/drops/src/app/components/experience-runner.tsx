@@ -89,12 +89,28 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
     // requestAnimationFrame no corre con la página oculta: una precarga del navegador no cuenta como vista.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       seen = true;
-      track("card_view", drop.id, secs());
+      // Con el tamaño de pantalla: dentro de Instagram la página puede abrirse en una ventana más baja que el teléfono.
+      track("card_view", drop.id, `${secs()}_${window.innerWidth}x${window.innerHeight}`);
       metaEvent("ViewContent", drop.id, { content_name: drop.id });
     }));
     win.addEventListener("pointerdown", () => { if (!touched) { touched = true; track("card_touch", drop.id, secs()); } }, true);
+    // Un toque que cae en la página y no en la carta: la carta está tapada o corrida.
+    window.addEventListener("pointerdown", () => { if (!touched) track("page_touch", drop.id, "1"); }, { capture: true, once: true });
+    // Cuánto tiempo la tuvo a la vista sin tocarla. No depende del aviso de salida, que en iPhone casi nunca llega.
+    let shown = 0;
+    const stay = setInterval(() => {
+      if (touched || shown >= 30) { clearInterval(stay); return; }
+      if (!seen || document.visibilityState !== "visible") return;
+      shown += 1;
+      if (shown === 3 || shown === 10 || shown === 30) track("card_stay", drop.id, `s${shown}`);
+    }, 1000);
     win.addEventListener("error", (e) => track("js_error", drop.id, String(e.message ?? "").replace(/[^a-z0-9]+/gi, "_")));
-    window.addEventListener("pagehide", () => { if (!touched && !left) { left = true; track(seen ? "card_leave" : "load_leave", drop.id, secs()); } });
+    // En iPhone, al cerrar el navegador de Instagram muchas veces solo avisa visibilitychange, no pagehide.
+    const leave = () => { if (!touched && !left) { left = true; track(seen ? "card_leave" : "load_leave", drop.id, secs()); } };
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leave(); });
+    // La página cargó pero la carta no se armó (un navegador viejo donde el juego no corre): queda anotado.
+    setTimeout(() => { if (seen && !win.document?.querySelector("button")) track("js_error", drop.id, "carta_en_blanco"); }, 2000);
   }, [drop.id, isTest]);
 
   const finish = useCallback((t: number) => {

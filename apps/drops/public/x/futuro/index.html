@@ -241,7 +241,9 @@ mark{background:var(--ink);color:var(--pap);padding:0 .14em;-webkit-box-decorati
   <div class="toast" id="toast"></div>
 </div>
 <script>
-{
+/* Va dentro de una función y no de un bloque suelto { }: en un iPhone con iOS 16 las funciones del bloque no encontraban
+   sus constantes («Can't find variable: BRIDGE») y la primera carta no se podía contestar. */
+(() => {
 /* ---------- puente con el reproductor (experience-runner.tsx) ---------- */
 const EMBED = window.parent !== window;
 const BRIDGE = { test: !EMBED, session: null, from: 0, need: new Set(), age: null };
@@ -675,7 +677,7 @@ if (EMBED) {
 } else {
   boot();
 }
-}
+})();
 </script>
 </body>
 </html>
