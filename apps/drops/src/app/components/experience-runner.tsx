@@ -94,6 +94,22 @@ export function ExperienceRunner({ drop, isTest }: { drop: Drop; isTest: boolean
       metaEvent("ViewContent", drop.id, { content_name: drop.id });
     }));
     win.addEventListener("pointerdown", () => { if (!touched) { touched = true; track("card_touch", drop.id, secs()); } }, true);
+    // Cómo terminó ese primer toque: si tocó una opción, tocó otra cosa o arrastró (por ejemplo, para cerrar Instagram).
+    let down: { x: number; y: number; button: boolean } | null = null, dx = 0, dy = 0, lifted = false;
+    win.addEventListener("pointerdown", (e) => {
+      if (!down) down = { x: e.clientX, y: e.clientY, button: Boolean((e.target as Element | null)?.closest?.("button")) };
+    }, true);
+    win.addEventListener("pointermove", (e) => { if (down && !lifted) { dx = e.clientX - down.x; dy = e.clientY - down.y; } }, true);
+    const lift = (canceled: boolean) => {
+      if (!down || lifted) return;
+      lifted = true;
+      const how = Math.hypot(dx, dy) > 12
+        ? (Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? "arrastra_abajo" : "arrastra_arriba") : "arrastra_costado")
+        : canceled ? "cortado" : down.button ? "opcion" : "fuera_de_opcion";
+      track("card_lift", drop.id, how);
+    };
+    win.addEventListener("pointerup", () => lift(false), true);
+    win.addEventListener("pointercancel", () => lift(true), true);
     // Un toque que cae en la página y no en la carta: la carta está tapada o corrida.
     window.addEventListener("pointerdown", () => { if (!touched) track("page_touch", drop.id, "1"); }, { capture: true, once: true });
     // Cuánto tiempo la tuvo a la vista sin tocarla. No depende del aviso de salida, que en iPhone casi nunca llega.
