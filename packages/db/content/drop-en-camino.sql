@@ -60,7 +60,7 @@ select 'en-camino', 'EN CAMINO', 'draft', (select id from economy.seasons where 
     'timeoutMessage', 'Brutal eligió por vos.',
     'multiplierCheckpoints', '{}'::jsonb,
     'experience', jsonb_build_object('src', '/x/en-camino/index.html', 'background', '#07080A'),
-    'onboarding', jsonb_build_object('mode', 'inline', 'before', jsonb_build_object('age', 3, 'zone', 5, 'gender', 8)),
+    'onboarding', jsonb_build_object('mode', 'inline', 'before', jsonb_build_object('age', 6, 'zone', 8, 'gender', 12)),
     'join', jsonb_build_object('code', 'en-camino', 'open', false, 'max', 500),
     'splash', jsonb_build_object('mode', 'none', 'buttonText', 'ENTRO', 'staticLines', jsonb_build_array(), 'typewriterLines', jsonb_build_array()),
     'reveal', jsonb_strip_nulls(jsonb_build_object(
