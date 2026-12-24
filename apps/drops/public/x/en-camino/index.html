@@ -271,7 +271,8 @@ const setOrder = (o) => { ORDER = Array.isArray(o) && o.length === N && new Set(
 const ZONES = ['CABA', 'GBA Norte', 'GBA Sur', 'GBA Oeste', 'Interior'];
 const GENDERS = ['Mujer', 'Hombre', 'No binario', 'Prefiero no decir'];
 /* Antes de qué carta va cada dato del perfil, si falta (igual que config.onboarding.before en la base), y el corte de mitad. */
-const BEFORE = { 3: 'age', 5: 'zone', 8: 'gender', 10: 'giro' };
+/* La edad iba antes de la 3 y ahí se cortaba buena parte de los iPhone: va antes de la 6, como en el Drop 04. */
+const BEFORE = { 6: 'age', 8: 'zone', 10: 'giro', 12: 'gender' };
 const GOAL = 63, PAIR_MS = 5000;
 
 const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
